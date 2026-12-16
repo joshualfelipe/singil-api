@@ -29,7 +29,7 @@ class MemberResponse(BaseModel):
 
 
 class GroupSummary(BaseModel):
-    """One row of "my groups". TODO: my_net_centavos is 0 until balances exist."""
+    """One row of "my groups"; my_net_centavos is positive when I am owed."""
 
     id: UUID
     name: str

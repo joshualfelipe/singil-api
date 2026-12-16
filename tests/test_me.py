@@ -59,13 +59,25 @@ def test_me_passes_the_token_claims_so_first_sign_in_creates_the_profile(client,
 def test_me_lists_my_groups(client, repo):
     group_id = uuid4()
     repo.get_me.return_value = me_row(
-        groups=[{"id": str(group_id), "name": "Trip", "member_count": 3}]
+        groups=[
+            {
+                "id": str(group_id),
+                "name": "Trip",
+                "member_count": 3,
+                "my_net_centavos": -2_500,
+            }
+        ]
     )
 
     response = client.get("/api/v1/me")
 
     assert response.json()["groups"] == [
-        {"id": str(group_id), "name": "Trip", "member_count": 3, "my_net_centavos": 0}
+        {
+            "id": str(group_id),
+            "name": "Trip",
+            "member_count": 3,
+            "my_net_centavos": -2_500,
+        }
     ]
 
 

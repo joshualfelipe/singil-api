@@ -29,6 +29,25 @@ profile as (
 
 GET_OR_CREATE_SQL = f"with {GET_OR_CREATE_CTES} select * from profile"
 
+# My net in a group: paid - owed + settlements I paid - settlements I received
+# (the same as the sum of my pairwise balances in the overview). Positive = I am owed.
+MY_NET_SQL = """
+select coalesce(sum(amount), 0) from (
+  select e.amount_centavos as amount from expenses e
+  where e.group_id = g.id and e.deleted_at is null and e.paid_by = %(id)s
+  union all
+  select -s.share_centavos from expenses e
+  join expense_splits s on s.expense_id = e.id
+  where e.group_id = g.id and e.deleted_at is null and s.user_id = %(id)s
+  union all
+  select amount_centavos from settlements
+  where group_id = g.id and deleted_at is null and from_user = %(id)s
+  union all
+  select -amount_centavos from settlements
+  where group_id = g.id and deleted_at is null and to_user = %(id)s
+) parts
+"""
+
 # The same, plus the groups I belong to (newest first) as a json list
 GET_ME_SQL = f"""
 with {GET_OR_CREATE_CTES}
@@ -36,7 +55,8 @@ select profile.*, (
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', g.id,
     'name', g.name,
-    'member_count', (select count(*) from group_members where group_id = g.id)
+    'member_count', (select count(*) from group_members where group_id = g.id),
+    'my_net_centavos', ({MY_NET_SQL})
   ) order by g.created_at desc, g.id), '[]'::jsonb)
   from groups g join group_members m on m.group_id = g.id
   where m.user_id = %(id)s
