@@ -48,7 +48,7 @@ From the project root:
 python3 -m uvicorn main:app --reload
 ```
 
-Server URL: `http://127.0.0.1:8000` (API docs at `/docs`)
+Server URL: `http://127.0.0.1:8000` (API docs at `/docs`; they are off when `ENV=production`)
 
 Restart the server after editing the `.env` file.
 
@@ -59,3 +59,16 @@ From the project root:
 ```bash
 python -m pytest tests
 ```
+
+Tests mock the database, so they never touch Supabase. They include hypothesis property tests for the split rules.
+
+## Checks before committing
+
+```bash
+pre-commit install -t pre-commit -t commit-msg   # once; needs gitleaks (brew install gitleaks)
+pip-audit -r requirements.txt                    # known vulnerabilities in dependencies
+```
+
+## Deploying
+
+`render.yaml` describes the Render service. Set `SUPABASE_URL`, `DATABASE_URL` and `CORS_ORIGINS` in the Render dashboard. `supabase/manual/create_app_role.sql` creates an optional limited database login for the API.
