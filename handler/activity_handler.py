@@ -3,11 +3,12 @@
 from typing import Literal
 from uuid import UUID
 
+from dto.activity_dto import ActivityCursor, ActivityPage
 from dto.auth_dto import CurrentUser
 from dto.history_dto import HistoryCursor, HistoryPage
 from error_handlers import ApiError
 from handler.cursor import decode_cursor, encode_cursor
-from repository import balances_repository
+from repository import activity_repository, balances_repository
 
 
 def _not_a_member() -> ApiError:
@@ -35,6 +36,16 @@ def get_history(
     return HistoryPage.model_validate(page)
 
 
-def get_activity(group_id: UUID, user, cursor: str | None):
-    """Paginated audit log."""
-    raise NotImplementedError  # TODO
+def get_activity(group_id: UUID, user: CurrentUser, cursor: str | None) -> ActivityPage:
+    """A page of the audit log, only entries about things the caller is involved in (D12)."""
+    keyset = decode_cursor(cursor, ActivityCursor)
+    result = activity_repository.list_activity(
+        group_id, user.user_id, keyset.id if keyset else None
+    )
+    if not result["is_member"]:
+        raise _not_a_member()
+    rows = result["items"]
+    page_size = activity_repository.ACTIVITY_PAGE_SIZE
+    shown = rows[:page_size]
+    next_cursor = {"id": shown[-1]["id"]} if len(rows) > page_size else None
+    return ActivityPage(items=shown, next_cursor=encode_cursor(next_cursor))
