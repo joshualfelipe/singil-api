@@ -69,7 +69,31 @@ def build_overview(group_id: UUID, user_id: UUID) -> GroupOverviewResponse:
     return GroupOverviewResponse.model_validate(row)
 
 
-def get_overview(group_id: UUID, user: CurrentUser) -> GroupOverviewResponse:
-    """The overview. TODO: ETag and 304."""
-    assert_member(group_id, user.user_id)
-    return build_overview(group_id, user.user_id)
+def _etag(version: int, user_id: UUID) -> str:
+    """The overview depends on the caller too, so the ETag does as well."""
+    return f'"{version}-{user_id.hex}"'
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    candidates = [
+        value.strip().removeprefix("W/") for value in if_none_match.split(",")
+    ]
+    return "*" in candidates or etag in candidates
+
+
+def get_overview(
+    group_id: UUID, user: CurrentUser, if_none_match: str | None = None
+) -> tuple[str, GroupOverviewResponse | None]:
+    """The ETag and the overview; the overview is None when the caller's copy is current.
+
+    An unchanged groups.version costs one indexed read, with no balance computation.
+    """
+    version = groups_repository.get_version_if_member(group_id, user.user_id)
+    if version is None:
+        raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+    if _etag_matches(if_none_match, _etag(version, user.user_id)):
+        return _etag(version, user.user_id), None
+    overview = build_overview(group_id, user.user_id)
+    return _etag(overview.group.version, user.user_id), overview

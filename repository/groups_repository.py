@@ -38,9 +38,19 @@ def get_member_ids(group_id: UUID) -> set[UUID]:
     return {row["user_id"] for row in rows}
 
 
-def get_version(group_id: UUID) -> int:
-    """Return groups.version (the overview ETag)."""
-    raise NotImplementedError  # TODO
+def get_version_if_member(group_id: UUID, user_id: UUID) -> int | None:
+    """groups.version (the overview ETag) for a member, None for anyone else.
+
+    One indexed read: the membership check and the version in a single query.
+    """
+    with db_service.get_connection() as conn:
+        row = conn.execute(
+            "select g.version from groups g "
+            "join group_members m on m.group_id = g.id "
+            "where g.id = %s and m.user_id = %s",
+            (group_id, user_id),
+        ).fetchone()
+    return row["version"] if row else None
 
 
 def is_member(group_id: UUID, user_id: UUID) -> bool:

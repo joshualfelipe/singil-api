@@ -2,7 +2,9 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
 from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser
@@ -25,8 +27,18 @@ def create_group(
 
 
 @router.get("/groups/{group_id}/overview", response_model=GroupOverviewResponse)
-def group_overview(group_id: UUID, user: CurrentUser = Depends(get_current_user)):
-    return groups_handler.get_overview(group_id, user)
+def group_overview(
+    group_id: UUID,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+):
+    etag, overview = groups_handler.get_overview(
+        group_id, user, request.headers.get("if-none-match")
+    )
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if overview is None:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return JSONResponse(jsonable_encoder(overview), headers=headers)
 
 
 # TODO: PATCH /groups/{id}

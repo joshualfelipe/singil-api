@@ -27,7 +27,7 @@ def balances_repo(mocker):
 
 
 def test_overview_returns_the_screen_for_a_member(client, groups_repo, balances_repo):
-    groups_repo.is_member.return_value = True
+    groups_repo.get_version_if_member.return_value = 4
     balances_repo.get_group_overview.return_value = overview_row()
 
     response = client.get(f"/api/v1/groups/{GROUP_ID}/overview")
@@ -46,7 +46,7 @@ def test_overview_encodes_the_next_cursor_as_an_opaque_string(
     client, groups_repo, balances_repo
 ):
     cursor = {"expense_date": "2026-11-02", "created_at": NOW, "id": str(EXPENSE_ID)}
-    groups_repo.is_member.return_value = True
+    groups_repo.get_version_if_member.return_value = 4
     balances_repo.get_group_overview.return_value = overview_row(cursor)
 
     body = client.get(f"/api/v1/groups/{GROUP_ID}/overview").json()
@@ -55,7 +55,7 @@ def test_overview_encodes_the_next_cursor_as_an_opaque_string(
 
 
 def test_overview_is_forbidden_for_non_members(client, groups_repo, balances_repo):
-    groups_repo.is_member.return_value = False
+    groups_repo.get_version_if_member.return_value = None
 
     response = client.get(f"/api/v1/groups/{GROUP_ID}/overview")
 
@@ -74,3 +74,74 @@ def test_overview_requires_a_token():
     response = TestClient(app).get(f"/api/v1/groups/{GROUP_ID}/overview")
 
     assert response.status_code == 401
+
+
+def etag_for(version: int) -> str:
+    return f'"{version}-{ME.user_id.hex}"'
+
+
+def test_overview_sends_an_etag_for_the_current_version(
+    client, groups_repo, balances_repo
+):
+    groups_repo.get_version_if_member.return_value = 4
+    balances_repo.get_group_overview.return_value = overview_row()
+
+    response = client.get(f"/api/v1/groups/{GROUP_ID}/overview")
+
+    assert response.headers["etag"] == etag_for(4)
+    assert response.headers["cache-control"] == "private, no-cache"
+
+
+def test_overview_is_304_when_the_version_is_unchanged(
+    client, groups_repo, balances_repo
+):
+    groups_repo.get_version_if_member.return_value = 4
+
+    response = client.get(
+        f"/api/v1/groups/{GROUP_ID}/overview", headers={"If-None-Match": etag_for(4)}
+    )
+
+    assert response.status_code == 304
+    assert response.headers["etag"] == etag_for(4)
+    assert response.content == b""
+    balances_repo.get_group_overview.assert_not_called()
+
+
+def test_overview_is_200_again_after_the_version_changes(
+    client, groups_repo, balances_repo
+):
+    groups_repo.get_version_if_member.return_value = 4
+    balances_repo.get_group_overview.return_value = overview_row()
+
+    response = client.get(
+        f"/api/v1/groups/{GROUP_ID}/overview", headers={"If-None-Match": etag_for(3)}
+    )
+
+    assert response.status_code == 200
+    balances_repo.get_group_overview.assert_called_once()
+
+
+def test_overview_304_check_ignores_weak_prefix_and_lists(
+    client, groups_repo, balances_repo
+):
+    groups_repo.get_version_if_member.return_value = 4
+    header = f'"other", W/{etag_for(4)}'
+
+    response = client.get(
+        f"/api/v1/groups/{GROUP_ID}/overview", headers={"If-None-Match": header}
+    )
+
+    assert response.status_code == 304
+
+
+def test_an_etag_from_another_user_does_not_match(client, groups_repo, balances_repo):
+    groups_repo.get_version_if_member.return_value = 4
+    balances_repo.get_group_overview.return_value = overview_row()
+    other_users_etag = f'"4-{BEN_ID.hex}"'
+
+    response = client.get(
+        f"/api/v1/groups/{GROUP_ID}/overview",
+        headers={"If-None-Match": other_users_etag},
+    )
+
+    assert response.status_code == 200
