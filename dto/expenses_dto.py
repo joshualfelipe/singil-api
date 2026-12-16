@@ -34,22 +34,6 @@ class Participant(BaseModel):
     value: Decimal | None = None
 
 
-class HistoryItem(BaseModel):
-    """One row of History, seen by someone involved in it. TODO: settlements join later."""
-
-    type: Literal["expense"]
-    id: UUID
-    description: str
-    amount_centavos: int
-    paid_by: UUID
-    expense_date: date
-    split_type: SplitType
-    note: str | None
-    my_share_centavos: int
-    created_at: datetime
-    updated_at: datetime
-
-
 class ExpenseRequest(BaseModel):
     """Create an expense. expense_date defaults to today in the app time zone."""
 

@@ -47,3 +47,17 @@ def overview_row(next_cursor=None) -> dict:
         "settled_count": 0,
         "next_cursor": next_cursor,
     }
+
+
+def settlement_item() -> dict:
+    """A settlement row as get_group_overview returns it in `history`."""
+    return {
+        "type": "settlement",
+        "id": str(uuid4()),
+        "from_user": str(BEN_ID),
+        "to_user": str(ME.user_id),
+        "amount_centavos": 5_000,
+        "settled_on": "2026-12-16",
+        "created_by": str(BEN_ID),
+        "created_at": NOW,
+    }

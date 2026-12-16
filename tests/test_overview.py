@@ -6,7 +6,15 @@ from fastapi.testclient import TestClient
 
 from controller.auth_controller import get_current_user
 from main import app
-from tests.factories import BEN_ID, EXPENSE_ID, GROUP_ID, ME, NOW, overview_row
+from tests.factories import (
+    BEN_ID,
+    EXPENSE_ID,
+    GROUP_ID,
+    ME,
+    NOW,
+    overview_row,
+    settlement_item,
+)
 
 
 @pytest.fixture
@@ -45,7 +53,7 @@ def test_overview_returns_the_screen_for_a_member(client, groups_repo, balances_
 def test_overview_encodes_the_next_cursor_as_an_opaque_string(
     client, groups_repo, balances_repo
 ):
-    cursor = {"expense_date": "2026-11-02", "created_at": NOW, "id": str(EXPENSE_ID)}
+    cursor = {"item_date": "2026-11-02", "created_at": NOW, "id": str(EXPENSE_ID)}
     groups_repo.get_version_if_member.return_value = 4
     balances_repo.get_group_overview.return_value = overview_row(cursor)
 
@@ -159,3 +167,19 @@ def test_overview_suggests_payments_from_everyones_nets_but_hides_the_nets(
         {"from_user": str(BEN_ID), "to_user": str(ME.user_id), "amount_centavos": 5_000}
     ]
     assert "member_nets" not in body
+
+
+def test_overview_history_can_mix_expenses_and_settlements(
+    client, groups_repo, balances_repo
+):
+    row = overview_row()
+    row["history"].append(settlement_item())
+    row["settled_count"] = 3
+    groups_repo.get_version_if_member.return_value = 4
+    balances_repo.get_group_overview.side_effect = lambda *args: row.copy()
+
+    body = client.get(f"/api/v1/groups/{GROUP_ID}/overview").json()
+
+    assert [item["type"] for item in body["history"]] == ["expense", "settlement"]
+    assert body["history"][1]["from_user"] == str(BEN_ID)
+    assert body["settled_count"] == 3

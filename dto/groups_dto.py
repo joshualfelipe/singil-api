@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, StringConstraints
 
 from dto.balances_dto import PairwiseBalance, SuggestedPayment
-from dto.expenses_dto import HistoryItem
+from dto.history_dto import HistoryItem
 
 GroupName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
