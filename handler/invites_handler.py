@@ -29,7 +29,9 @@ def reset_link(group_id: UUID, user: CurrentUser) -> InviteLink:
 
 
 def _not_found() -> ApiError:
-    return ApiError(404, "INVITE_NOT_FOUND", "This invite link is no longer valid")
+    return ApiError(
+        404, "INVITE_NOT_FOUND", "This invite link has expired or was reset"
+    )
 
 
 def preview(token: str, user: CurrentUser) -> InvitePreview:

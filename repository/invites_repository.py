@@ -7,6 +7,7 @@ from repository import activity_repository
 from service import db_service
 
 NEW_TOKEN_BYTES = 24
+LINK_LIFETIME = "1 day"
 
 PREVIEW_SQL = """
 select g.id, g.name,
@@ -14,7 +15,8 @@ select g.id, g.name,
        exists (select 1 from group_members
                where group_id = g.id and user_id = %(user_id)s) as already_member
 from groups g
-where g.invite_token = %(token)s and g.deleted_at is null
+where g.invite_token = %(token)s and g.invite_expires_at > now()
+  and g.deleted_at is null
 """
 
 JOIN_SQL = """
@@ -40,11 +42,23 @@ def get_creator_and_token(group_id: UUID) -> dict | None:
 
 
 def set_token(group_id: UUID, replace: bool) -> str:
-    """Make a token; with replace=False an existing one is kept. Returns the current token."""
-    where = "" if replace else "and invite_token is null"
+    """Make a link token that lasts a day; returns the current one.
+
+    With replace=False a token that is still valid is kept.
+    """
+    keep_unless = (
+        ""
+        if replace
+        else (
+            "and (invite_token is null or invite_expires_at is null "
+            "or invite_expires_at <= now())"
+        )
+    )
     with db_service.get_connection() as conn:
         conn.execute(
-            f"update groups set invite_token = %s where id = %s {where}",
+            f"update groups set invite_token = %s, "
+            f"invite_expires_at = now() + interval '{LINK_LIFETIME}' "
+            f"where id = %s {keep_unless}",
             (_new_token(), group_id),
         )
         return conn.execute(
@@ -67,7 +81,8 @@ def join(token: str, user_id: UUID) -> UUID | None:
     """
     with db_service.get_connection() as conn:
         group = conn.execute(
-            "select id from groups where invite_token = %s and deleted_at is null",
+            "select id from groups where invite_token = %s "
+            "and invite_expires_at > now() and deleted_at is null",
             (token,),
         ).fetchone()
         if group is None:
