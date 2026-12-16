@@ -9,8 +9,7 @@ from pydantic import ValidationError
 from config import settings
 from dto.auth_dto import CurrentUser, MeResponse, ProfileResponse
 from error_handlers import ApiError
-from dto.groups_dto import GroupSummary
-from repository import groups_repository, profiles_repository
+from repository import profiles_repository
 
 TOKEN_ALGORITHMS = ["ES256", "RS256"]
 TOKEN_AUDIENCE = "authenticated"
@@ -81,18 +80,15 @@ def decode_token(token: str) -> CurrentUser:
 
 def get_or_create_profile(user: CurrentUser) -> ProfileResponse:
     """Return the profile, creating it from token claims on first sign-in."""
-    row = profiles_repository.get_profile(user.user_id)
-    if row is None:
-        profiles_repository.create_profile(
-            user.user_id, user.name, user.email, user.avatar_url
-        )
-        row = profiles_repository.get_profile(user.user_id)
+    row = profiles_repository.get_or_create_profile(
+        user.user_id, user.name, user.email, user.avatar_url
+    )
     return ProfileResponse.model_validate(row)
 
 
 def get_me(user: CurrentUser) -> MeResponse:
-    """The caller's profile and the groups they belong to."""
-    profile = get_or_create_profile(user)
-    rows = groups_repository.list_user_groups(user.user_id)
-    groups = [GroupSummary(**row) for row in rows]
-    return MeResponse(**profile.model_dump(), groups=groups)
+    """The caller's profile and the groups they belong to, in one query."""
+    row = profiles_repository.get_me(
+        user.user_id, user.name, user.email, user.avatar_url
+    )
+    return MeResponse.model_validate(row)

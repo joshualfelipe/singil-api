@@ -1,4 +1,8 @@
-"""Data access for profiles (spec 5)."""
+"""Data access for profiles (spec 5).
+
+Each function is one SQL statement, so one round trip to the database: every
+round trip to Supabase costs ~0.4 s from the Philippines.
+"""
 
 from uuid import UUID
 
@@ -6,22 +10,54 @@ from service import db_service
 
 PROFILE_COLUMNS = "id, name, email, avatar_url, created_at"
 
+# Insert the profile if it is missing, then return it. A data-modifying CTE does
+# not show its row to later reads of the table, so `created` is unioned in.
+GET_OR_CREATE_CTES = f"""
+created as (
+  insert into profiles (id, name, email, avatar_url)
+  values (%(id)s, %(name)s, %(email)s, %(avatar_url)s)
+  on conflict (id) do nothing
+  returning {PROFILE_COLUMNS}
+),
+profile as (
+  select {PROFILE_COLUMNS} from created
+  union all
+  select {PROFILE_COLUMNS} from profiles
+  where id = %(id)s and not exists (select 1 from created)
+)
+"""
 
-def get_profile(user_id: UUID) -> dict | None:
-    """Return the profile row, or None."""
+GET_OR_CREATE_SQL = f"with {GET_OR_CREATE_CTES} select * from profile"
+
+# The same, plus the groups I belong to (newest first) as a json list
+GET_ME_SQL = f"""
+with {GET_OR_CREATE_CTES}
+select profile.*, (
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', g.id,
+    'name', g.name,
+    'member_count', (select count(*) from group_members where group_id = g.id)
+  ) order by g.created_at desc, g.id), '[]'::jsonb)
+  from groups g join group_members m on m.group_id = g.id
+  where m.user_id = %(id)s
+) as groups
+from profile
+"""
+
+
+def _run(sql: str, user_id: UUID, name: str, email: str, avatar_url: str | None):
+    params = {"id": user_id, "name": name, "email": email, "avatar_url": avatar_url}
     with db_service.get_connection() as conn:
-        return conn.execute(
-            f"select {PROFILE_COLUMNS} from profiles where id = %s", (user_id,)
-        ).fetchone()
+        return conn.execute(sql, params).fetchone()
 
 
-def create_profile(
+def get_or_create_profile(
     user_id: UUID, name: str, email: str, avatar_url: str | None
-) -> None:
-    """Insert the profile; ignore if it exists."""
-    with db_service.get_connection() as conn:
-        conn.execute(
-            "insert into profiles (id, name, email, avatar_url) "
-            "values (%s, %s, %s, %s) on conflict (id) do nothing",
-            (user_id, name, email, avatar_url),
-        )
+) -> dict:
+    """The profile row, created from the token claims on first sign-in."""
+    return _run(GET_OR_CREATE_SQL, user_id, name, email, avatar_url)
+
+
+def get_me(user_id: UUID, name: str, email: str, avatar_url: str | None) -> dict:
+    """The profile row (created if missing) with a `groups` list, in one query."""
+    return _run(GET_ME_SQL, user_id, name, email, avatar_url)

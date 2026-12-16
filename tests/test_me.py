@@ -13,13 +13,14 @@ USER = CurrentUser(
 )
 
 
-def profile_row(**overrides) -> dict:
+def me_row(**overrides) -> dict:
     row = {
         "id": USER.user_id,
         "name": "Ana Cruz",
         "email": "ana@example.com",
         "avatar_url": None,
         "created_at": datetime(2026, 12, 16, tzinfo=timezone.utc),
+        "groups": [],
     }
     return row | overrides
 
@@ -36,47 +37,36 @@ def repo(mocker):
     return mocker.patch("handler.auth_handler.profiles_repository")
 
 
-@pytest.fixture(autouse=True)
-def groups_repo(mocker):
-    repo = mocker.patch("handler.auth_handler.groups_repository")
-    repo.list_user_groups.return_value = []
-    return repo
-
-
-def test_me_returns_existing_profile_without_creating(client, repo):
-    repo.get_profile.return_value = profile_row()
+def test_me_returns_the_profile(client, repo):
+    repo.get_me.return_value = me_row()
 
     response = client.get("/api/v1/me")
 
     assert response.status_code == 200
     assert response.json()["email"] == "ana@example.com"
-    repo.create_profile.assert_not_called()
 
 
-def test_me_creates_profile_on_first_sign_in(client, repo):
-    repo.get_profile.side_effect = [None, profile_row()]
+def test_me_passes_the_token_claims_so_first_sign_in_creates_the_profile(client, repo):
+    repo.get_me.return_value = me_row()
 
-    response = client.get("/api/v1/me")
+    client.get("/api/v1/me")
 
-    assert response.status_code == 200
-    repo.create_profile.assert_called_once_with(
+    repo.get_me.assert_called_once_with(
         USER.user_id, "Ana Cruz", "ana@example.com", None
     )
 
 
-def test_me_lists_my_groups(client, repo, groups_repo):
-    repo.get_profile.return_value = profile_row()
+def test_me_lists_my_groups(client, repo):
     group_id = uuid4()
-    groups_repo.list_user_groups.return_value = [
-        {"id": group_id, "name": "Trip", "member_count": 3}
-    ]
+    repo.get_me.return_value = me_row(
+        groups=[{"id": str(group_id), "name": "Trip", "member_count": 3}]
+    )
 
     response = client.get("/api/v1/me")
 
     assert response.json()["groups"] == [
         {"id": str(group_id), "name": "Trip", "member_count": 3, "my_net_centavos": 0}
     ]
-    groups_repo.list_user_groups.assert_called_once_with(USER.user_id)
 
 
 def test_me_requires_a_token():
