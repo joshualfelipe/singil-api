@@ -8,6 +8,7 @@ from pydantic import BaseModel, StringConstraints
 
 from dto.balances_dto import PairwiseBalance, SuggestedPayment
 from dto.history_dto import HistoryItem
+from dto.people_dto import MemberResponse
 
 GroupName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
@@ -20,12 +21,6 @@ class CreateGroupRequest(BaseModel):
 
 class RenameGroupRequest(BaseModel):
     name: GroupName
-
-
-class MemberResponse(BaseModel):
-    user_id: UUID
-    name: str
-    avatar_url: str | None
 
 
 class GroupSummary(BaseModel):
@@ -56,6 +51,7 @@ class GroupOverviewResponse(BaseModel):
 
     group: GroupDetails
     members: list[MemberResponse]
+    former_members: list[MemberResponse] = []
     my_net_centavos: int
     my_balances: list[PairwiseBalance]
     suggested_payments: list[SuggestedPayment]

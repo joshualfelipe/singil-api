@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from dto.people_dto import MemberResponse
+
 
 class ActivityEntry(BaseModel):
     """Who did what; before and after are the item as it was and became."""
@@ -23,6 +25,7 @@ class ActivityPage(BaseModel):
 
     items: list[ActivityEntry]
     next_cursor: str | None
+    former_members: list[MemberResponse] = []
 
 
 class ActivityCursor(BaseModel):

@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from dto.expenses_dto import SplitType
+from dto.people_dto import MemberResponse
 
 
 class ExpenseHistoryItem(BaseModel):
@@ -44,6 +45,7 @@ class HistoryPage(BaseModel):
 
     items: list[HistoryItem]
     next_cursor: str | None
+    former_members: list[MemberResponse] = []
 
 
 class HistoryCursor(BaseModel):
