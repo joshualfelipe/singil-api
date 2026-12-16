@@ -48,4 +48,8 @@ def get_activity(group_id: UUID, user: CurrentUser, cursor: str | None) -> Activ
     page_size = activity_repository.ACTIVITY_PAGE_SIZE
     shown = rows[:page_size]
     next_cursor = {"id": shown[-1]["id"]} if len(rows) > page_size else None
-    return ActivityPage(items=shown, next_cursor=encode_cursor(next_cursor))
+    return ActivityPage(
+        items=shown,
+        next_cursor=encode_cursor(next_cursor),
+        former_members=result["former_members"],
+    )

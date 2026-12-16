@@ -60,10 +60,33 @@ visible as (
     )
   order by a.id desc
   limit %(limit)s
+),
+-- everyone named in these entries: the actor, the member added or removed, and
+-- anyone inside the before/after snapshots (payer, payment parties, splits)
+referenced as (
+  select v.actor as user_id from visible v
+  union
+  select v.entity_id from visible v
+  where v.action in ('member.added', 'member.removed')
+  union
+  select (found #>> '{}')::uuid
+  from visible v
+  cross join lateral (values (v.before), (v.after)) as snapshot(item)
+  cross join unnest(array['paid_by', 'from_user', 'to_user', 'user_id']) as key
+  cross join lateral jsonb_path_query(snapshot.item, ('$.**.' || key)::jsonpath) as found
 )
 select exists (select 1 from member) as is_member,
        coalesce(jsonb_agg(to_jsonb(visible) order by visible.id desc),
-                '[]'::jsonb) as items
+                '[]'::jsonb) as items,
+       (select coalesce(jsonb_agg(
+                 jsonb_build_object('user_id', p.id, 'name', p.name,
+                                    'avatar_url', p.avatar_url) order by p.name),
+                 '[]'::jsonb)
+        from profiles p
+        where p.id in (select user_id from referenced)
+          and not exists (select 1 from group_members m
+                          where m.group_id = %(group_id)s and m.user_id = p.id)
+       ) as former_members
 from visible
 """
 

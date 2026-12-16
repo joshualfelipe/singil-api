@@ -27,7 +27,11 @@ def entry(entry_id: int, action="expense.created") -> dict:
 
 def rows(count: int) -> dict:
     ids = range(1000, 1000 - count, -1)
-    return {"is_member": True, "items": [entry(entry_id) for entry_id in ids]}
+    return {
+        "is_member": True,
+        "items": [entry(entry_id) for entry_id in ids],
+        "former_members": [],
+    }
 
 
 @pytest.fixture
@@ -85,7 +89,11 @@ def test_the_cursor_is_sent_back_as_the_last_seen_id(client, repo):
 
 
 def test_non_members_are_forbidden(client, repo):
-    repo.list_activity.return_value = {"is_member": False, "items": []}
+    repo.list_activity.return_value = {
+        "is_member": False,
+        "items": [],
+        "former_members": [],
+    }
 
     response = client.get(URL)
 
@@ -102,8 +110,25 @@ def test_a_bad_cursor_is_400_without_touching_the_database(client, repo):
 
 def test_a_member_added_entry_can_have_no_snapshot_before(client, repo):
     added = entry(5, "member.added") | {"entity_id": str(BEN_ID), "actor": str(uuid4())}
-    repo.list_activity.return_value = {"is_member": True, "items": [added]}
+    repo.list_activity.return_value = {
+        "is_member": True,
+        "items": [added],
+        "former_members": [],
+    }
 
     response = client.get(URL)
 
     assert response.json()["items"][0]["entity_id"] == str(BEN_ID)
+
+
+def test_people_who_left_are_named_on_the_page(client, repo):
+    gone = uuid4()
+    repo.list_activity.return_value = rows(1) | {
+        "former_members": [{"user_id": gone, "name": "Cara", "avatar_url": None}]
+    }
+
+    body = client.get(URL).json()
+
+    assert body["former_members"] == [
+        {"user_id": str(gone), "name": "Cara", "avatar_url": None}
+    ]
