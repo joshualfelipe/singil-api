@@ -1,0 +1,29 @@
+name: Open a PR from dev to main
+
+on:
+  push:
+    branches: [dev]
+
+jobs:
+  open-pr:
+    runs-on: ubuntu-latest
+    steps:
+      # PR_TOKEN is a personal access token (not the default token), so the checks start on the PR
+      - name: Open a PR if dev is ahead of main and none is open
+        env:
+          GH_TOKEN: ${{ secrets.PR_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Add the PR_TOKEN repository secret first"
+            exit 1
+          fi
+          ahead=$(gh api "repos/$GH_REPO/compare/main...dev" --jq .ahead_by)
+          open=$(gh pr list --base main --head dev --state open --json number --jq length)
+          if [ "$ahead" -eq 0 ] || [ "$open" -gt 0 ]; then
+            echo "Nothing to open (ahead: $ahead, open PRs: $open)"
+            exit 0
+          fi
+          gh pr create --base main --head dev \
+            --title "Merge dev into main" \
+            --body "Opened automatically when dev was updated. Merge it to deploy to production."
