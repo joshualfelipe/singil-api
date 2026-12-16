@@ -1,7 +1,5 @@
 """Group business logic (spec 7.1, 7.2, D21)."""
 
-import base64
-import json
 from uuid import UUID
 
 from dto.auth_dto import CurrentUser, ProfileResponse
@@ -15,7 +13,7 @@ from dto.groups_dto import (
 )
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
-from handler import auth_handler, balances_handler
+from handler import auth_handler, balances_handler, cursor
 from repository import balances_repository, groups_repository
 
 
@@ -64,13 +62,6 @@ def get_member_ids(group_id: UUID, user_id: UUID) -> set[UUID]:
     return member_ids
 
 
-def _encode_cursor(cursor: dict | None) -> str | None:
-    """An opaque string for the keyset of the last history row shown."""
-    if cursor is None:
-        return None
-    return base64.urlsafe_b64encode(json.dumps(cursor).encode()).decode()
-
-
 def _suggested_payments(row: dict, user_id: UUID) -> list:
     """The caller's suggested payments; removes everyone's nets from the row (D12)."""
     nets = {UUID(net["user_id"]): net["net_centavos"] for net in row.pop("member_nets")}
@@ -81,7 +72,7 @@ def build_overview(group_id: UUID, user_id: UUID) -> GroupOverviewResponse:
     """The group screen for a member, computed by get_group_overview."""
     row = balances_repository.get_group_overview(group_id, user_id)
     row["suggested_payments"] = _suggested_payments(row, user_id)
-    row["next_cursor"] = _encode_cursor(row["next_cursor"])
+    row["next_cursor"] = cursor.encode_cursor(row["next_cursor"])
     return GroupOverviewResponse.model_validate(row)
 
 
