@@ -18,11 +18,33 @@ def get_group_overview(group_id: UUID, user_id: UUID) -> dict:
 
 HISTORY_PAGE_SIZE = 20
 
+# The page, plus the profiles of people in its items who have left the group, so the
+# screen can still name them. Still one statement, so one round trip.
 HISTORY_PAGE_SQL = """
+with page as (
+  select get_history_page(%(group_id)s, %(user_id)s, %(settled)s, %(cursor)s,
+                          %(limit)s) as page
+),
+referenced as (
+  select (item->>key)::uuid as user_id
+  from page,
+       jsonb_array_elements(page.page->'items') as item,
+       unnest(array['paid_by', 'from_user', 'to_user']) as key
+  where item->>key is not null
+)
 select exists (select 1 from group_members
                where group_id = %(group_id)s and user_id = %(user_id)s) as is_member,
-       get_history_page(%(group_id)s, %(user_id)s, %(settled)s, %(cursor)s,
-                        %(limit)s) as page
+       page.page || jsonb_build_object('former_members', (
+         select coalesce(jsonb_agg(
+           jsonb_build_object('user_id', p.id, 'name', p.name,
+                              'avatar_url', p.avatar_url) order by p.name),
+           '[]'::jsonb)
+         from profiles p
+         where p.id in (select user_id from referenced)
+           and not exists (select 1 from group_members m
+                           where m.group_id = %(group_id)s and m.user_id = p.id)
+       )) as page
+from page
 """
 
 

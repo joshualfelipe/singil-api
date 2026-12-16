@@ -98,3 +98,23 @@ def test_an_unknown_view_is_422(client, repo):
     response = client.get(URL, params={"view": "everything"})
 
     assert response.status_code == 422
+
+
+def test_people_who_left_are_named_on_the_page(client, repo):
+    gone = uuid4()
+    repo.get_history_page.side_effect = lambda *args: {
+        "is_member": True,
+        "page": {
+            "items": [],
+            "next_cursor": None,
+            "former_members": [
+                {"user_id": str(gone), "name": "Cara", "avatar_url": None}
+            ],
+        },
+    }
+
+    body = client.get(URL).json()
+
+    assert body["former_members"] == [
+        {"user_id": str(gone), "name": "Cara", "avatar_url": None}
+    ]
