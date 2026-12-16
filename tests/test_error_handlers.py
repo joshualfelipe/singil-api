@@ -1,3 +1,6 @@
+import logging
+
+import psycopg
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
@@ -30,6 +33,16 @@ def validate(body: Body):
 @app.get("/boom")
 def boom():
     raise RuntimeError("secret internal detail")
+
+
+@app.get("/db/{kind}")
+def database_failure(kind: str):
+    errors = {
+        "unique": psycopg.errors.UniqueViolation("duplicate key on profiles"),
+        "foreign": psycopg.errors.ForeignKeyViolation("missing group"),
+        "other": psycopg.errors.InsufficientPrivilege("permission denied for table x"),
+    }
+    raise errors[kind]
 
 
 client = TestClient(app, raise_server_exceptions=False)
@@ -71,3 +84,25 @@ def test_unexpected_error_hides_details():
     assert error["code"] == "INTERNAL_ERROR"
     assert "secret" not in response.text
     assert error["error_id"]
+
+
+def test_unique_violation_is_409():
+    response = client.get("/db/unique")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "CONFLICT"
+
+
+def test_foreign_key_violation_is_400():
+    assert client.get("/db/foreign").status_code == 400
+
+
+def test_other_database_errors_are_500_and_hide_details(caplog):
+    with caplog.at_level(logging.ERROR):
+        response = client.get("/db/other")
+
+    error = response.json()["error"]
+    assert response.status_code == 500
+    assert error["code"] == "DATABASE_ERROR"
+    assert "permission denied" not in response.text
+    assert error["error_id"] in caplog.text

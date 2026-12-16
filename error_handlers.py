@@ -1,6 +1,7 @@
 import logging
 import uuid
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -16,6 +17,14 @@ STATUS_CODES = {
     409: "CONFLICT",
     422: "VALIDATION_ERROR",
     429: "RATE_LIMITED",
+}
+
+
+# Postgres errors that are the client's fault; anything else is a server problem
+DB_CLIENT_ERRORS = {
+    "22P02": (400, "BAD_REQUEST", "Invalid identifier format."),
+    "23503": (400, "BAD_REQUEST", "Referenced resource does not exist."),
+    "23505": (409, "CONFLICT", "Resource already exists."),
 }
 
 
@@ -61,6 +70,26 @@ async def validation_error_handler(
     return error_response(422, "VALIDATION_ERROR", _validation_message(error))
 
 
+async def database_error_handler(
+    request: Request, error: psycopg.Error
+) -> JSONResponse:
+    if error.sqlstate in DB_CLIENT_ERRORS:
+        status_code, code, message = DB_CLIENT_ERRORS[error.sqlstate]
+        return error_response(status_code, code, message)
+    error_id = str(uuid.uuid4())
+    logger.error(
+        "Database error [%s] on %s %s: sqlstate=%s message=%s",
+        error_id,
+        request.method,
+        request.url.path,
+        error.sqlstate,
+        error,
+    )
+    return error_response(
+        500, "DATABASE_ERROR", "A database error occurred.", error_id=error_id
+    )
+
+
 async def unexpected_error_handler(request: Request, error: Exception) -> JSONResponse:
     # Details go to the logs only; error_id lets a reported error be found there
     error_id = str(uuid.uuid4())
@@ -76,4 +105,5 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, api_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(psycopg.Error, database_error_handler)
     app.add_exception_handler(Exception, unexpected_error_handler)
