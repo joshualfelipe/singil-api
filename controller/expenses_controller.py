@@ -42,5 +42,15 @@ def update_expense(
     return expenses_handler.update_expense(expense_id, request, user)
 
 
-# TODO: DELETE /expenses/{id}
-# TODO: POST /expenses/{id}/restore
+@router.delete(
+    "/expenses/{expense_id}", response_model=MutationResponse[ExpenseResponse]
+)
+def delete_expense(expense_id: UUID, user: CurrentUser = Depends(get_current_user)):
+    return expenses_handler.delete_expense(expense_id, user)
+
+
+@router.post(
+    "/expenses/{expense_id}/restore", response_model=MutationResponse[ExpenseResponse]
+)
+def restore_expense(expense_id: UUID, user: CurrentUser = Depends(get_current_user)):
+    return expenses_handler.restore_expense(expense_id, user)

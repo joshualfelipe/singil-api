@@ -436,3 +436,130 @@ def test_update_expense_changes_nothing_when_it_is_stale(mocker):
     assert result is None
     conn.execute.assert_called_once()  # only the conditional update ran
     log.assert_not_called()
+
+
+def changed_expense(**overrides) -> dict:
+    expense = stored_expense({ME.user_id: 5_001, BEN_ID: 5_000})
+    expense.pop("splits")
+    return expense | overrides
+
+
+DELETED_AT = datetime(2026, 12, 17, tzinfo=timezone.utc)
+
+
+def test_delete_expense_soft_deletes_and_returns_item_and_overview(
+    client, expenses_repo
+):
+    expenses_repo.get_expense.return_value = loaded_expense()
+    expenses_repo.soft_delete.return_value = changed_expense(deleted_at=DELETED_AT)
+
+    response = client.delete(EDIT_URL)
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["item"]["deleted_at"] is not None
+    assert len(body["item"]["splits"]) == 2
+    assert body["overview"]["group"]["name"] == "Trip"
+    args = expenses_repo.soft_delete.call_args.args
+    assert args[:2] == (EXPENSE_ID, ME.user_id)
+    assert args[2]["id"] == EXPENSE_ID
+
+
+def test_delete_is_404_when_it_is_already_deleted(client, expenses_repo):
+    expenses_repo.get_expense.return_value = loaded_expense(deleted_at=DELETED_AT)
+
+    response = client.delete(EDIT_URL)
+
+    assert response.status_code == 404
+    expenses_repo.soft_delete.assert_not_called()
+
+
+def test_delete_is_404_when_someone_deletes_it_first(client, expenses_repo):
+    expenses_repo.get_expense.return_value = loaded_expense()
+    expenses_repo.soft_delete.return_value = None
+
+    response = client.delete(EDIT_URL)
+
+    assert response.status_code == 404
+
+
+def test_delete_is_403_when_the_caller_is_not_involved(client, expenses_repo):
+    expenses_repo.get_expense.return_value = loaded_expense(involved=False)
+
+    response = client.delete(EDIT_URL)
+
+    assert response.status_code == 403
+    expenses_repo.soft_delete.assert_not_called()
+
+
+def test_restore_undoes_a_delete(client, expenses_repo):
+    expenses_repo.get_expense.return_value = loaded_expense(deleted_at=DELETED_AT)
+    expenses_repo.restore.return_value = changed_expense()
+
+    response = client.post(f"{EDIT_URL}/restore")
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["item"]["deleted_at"] is None
+    assert len(body["item"]["splits"]) == 2
+    assert expenses_repo.restore.call_args.args[:2] == (EXPENSE_ID, ME.user_id)
+
+
+def test_restore_is_409_when_the_expense_is_not_deleted(client, expenses_repo):
+    expenses_repo.get_expense.return_value = loaded_expense()
+
+    response = client.post(f"{EDIT_URL}/restore")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "NOT_DELETED"
+    expenses_repo.restore.assert_not_called()
+
+
+def test_restore_is_403_when_the_caller_is_not_involved(client, expenses_repo):
+    expenses_repo.get_expense.return_value = loaded_expense(
+        involved=False, deleted_at=DELETED_AT
+    )
+
+    response = client.post(f"{EDIT_URL}/restore")
+
+    assert response.status_code == 403
+
+
+def test_delete_logs_expense_deleted_with_before_and_after(mocker):
+    from repository import expenses_repository
+
+    fake_connection(mocker, {"id": EXPENSE_ID, "group_id": GROUP_ID})
+    log = mocker.patch(
+        "repository.expenses_repository.activity_repository.log_activity"
+    )
+
+    expenses_repository.soft_delete(EXPENSE_ID, ME.user_id, loaded_expense())
+
+    args = log.call_args.args[1:]
+    assert args[:4] == (GROUP_ID, ME.user_id, "expense.deleted", EXPENSE_ID)
+    assert args[4]["description"] == "Dinner" and "involved" not in args[4]
+
+
+def test_restore_logs_expense_restored(mocker):
+    from repository import expenses_repository
+
+    fake_connection(mocker, {"id": EXPENSE_ID, "group_id": GROUP_ID})
+    log = mocker.patch(
+        "repository.expenses_repository.activity_repository.log_activity"
+    )
+
+    expenses_repository.restore(EXPENSE_ID, ME.user_id, loaded_expense())
+
+    assert log.call_args.args[3] == "expense.restored"
+
+
+def test_delete_changes_nothing_when_already_deleted(mocker):
+    from repository import expenses_repository
+
+    fake_connection(mocker, None)
+    log = mocker.patch(
+        "repository.expenses_repository.activity_repository.log_activity"
+    )
+
+    assert expenses_repository.soft_delete(EXPENSE_ID, ME.user_id, {}) is None
+    log.assert_not_called()

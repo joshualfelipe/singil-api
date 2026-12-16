@@ -219,11 +219,35 @@ def update_expense(
     return MutationResponse(item=ExpenseResponse(**updated), overview=overview)
 
 
-def delete_expense(expense_id: UUID, user):
-    """Soft delete and log."""
-    raise NotImplementedError  # TODO
+def _mutation(expense: dict, splits: list[dict], user: CurrentUser):
+    """The changed expense plus the fresh overview (nothing for the screen to refetch)."""
+    overview = groups_handler.build_overview(expense["group_id"], user.user_id)
+    return MutationResponse(
+        item=ExpenseResponse(**expense, splits=splits), overview=overview
+    )
 
 
-def restore_expense(expense_id: UUID, user):
-    """Undo a soft delete."""
-    raise NotImplementedError  # TODO
+def delete_expense(
+    expense_id: UUID, user: CurrentUser
+) -> MutationResponse[ExpenseResponse]:
+    """Soft delete (balances ignore it, History shows it deleted) and log it."""
+    expense = _load_live_expense(expense_id, user.user_id)
+    deleted = expenses_repository.soft_delete(expense_id, user.user_id, expense)
+    if deleted is None:  # someone deleted it a moment ago
+        raise ApiError(404, "NOT_FOUND", "This item no longer exists")
+    return _mutation(deleted, expense["splits"], user)
+
+
+def restore_expense(
+    expense_id: UUID, user: CurrentUser
+) -> MutationResponse[ExpenseResponse]:
+    """Undo a soft delete (the Undo toast)."""
+    expense = _load_expense(expense_id, user.user_id)
+    restored = (
+        expenses_repository.restore(expense_id, user.user_id, expense)
+        if expense["deleted_at"] is not None
+        else None
+    )
+    if restored is None:
+        raise ApiError(409, "NOT_DELETED", "This expense is not deleted")
+    return _mutation(restored, expense["splits"], user)

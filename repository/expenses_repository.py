@@ -128,11 +128,42 @@ def get_expense(expense_id: UUID, user_id: UUID) -> dict | None:
         ).fetchone()
 
 
-def soft_delete(expense_id: UUID) -> None:
-    """Set deleted_at."""
-    raise NotImplementedError  # TODO
+SOFT_DELETE_SQL = f"""
+update expenses set deleted_at = now()
+where id = %s and deleted_at is null returning {EXPENSE_COLUMNS}
+"""
+
+RESTORE_SQL = f"""
+update expenses set deleted_at = null
+where id = %s and deleted_at is not null returning {EXPENSE_COLUMNS}
+"""
 
 
-def restore(expense_id: UUID) -> None:
-    """Clear deleted_at."""
-    raise NotImplementedError  # TODO
+def _set_deleted(sql: str, action: str, expense_id: UUID, actor_id: UUID, before: dict):
+    """Run the delete or restore statement and log it; None if it changed nothing."""
+    with db_service.get_connection() as conn:
+        expense = conn.execute(sql, (expense_id,)).fetchone()
+        if expense is None:
+            return None
+        activity_repository.log_activity(
+            conn,
+            expense["group_id"],
+            actor_id,
+            action,
+            expense_id,
+            _snapshot(before),
+            {**expense, "splits": before["splits"]},
+        )
+    return expense
+
+
+def soft_delete(expense_id: UUID, actor_id: UUID, before: dict) -> dict | None:
+    """Set deleted_at and log expense.deleted; None if it was already deleted."""
+    return _set_deleted(
+        SOFT_DELETE_SQL, "expense.deleted", expense_id, actor_id, before
+    )
+
+
+def restore(expense_id: UUID, actor_id: UUID, before: dict) -> dict | None:
+    """Clear deleted_at and log expense.restored; None if it was not deleted."""
+    return _set_deleted(RESTORE_SQL, "expense.restored", expense_id, actor_id, before)
