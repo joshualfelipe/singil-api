@@ -1,4 +1,5 @@
 import os
+from zoneinfo import ZoneInfo
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,9 +14,14 @@ class Settings(BaseSettings):
     ENV: str = ENV
     LOG_LEVEL: str = "INFO"
     CORS_ORIGINS: str = ""
+    APP_TIMEZONE: str = "Asia/Manila"
 
     # Real values live in .env.<ENV>; other variables in the file are ignored
     model_config = SettingsConfigDict(env_file=f".env.{ENV}", extra="ignore")
+
+    @property
+    def timezone(self) -> ZoneInfo:
+        return ZoneInfo(self.APP_TIMEZONE)
 
     @property
     def cors_origin_list(self) -> list[str]:
