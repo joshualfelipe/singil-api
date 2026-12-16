@@ -1,5 +1,6 @@
 """Data access for groups and group_members (spec 5, 7.2)."""
 
+from collections.abc import Callable
 from uuid import UUID
 
 from repository import activity_repository
@@ -30,7 +31,7 @@ def create_group(name: str, user_id: UUID) -> dict:
 RENAME_GROUP_SQL = f"""
 with old as (select name from groups where id = %(group_id)s)
 update groups set name = %(name)s, version = version + 1
-where id = %(group_id)s
+where id = %(group_id)s and deleted_at is null
   and exists (select 1 from group_members
               where group_id = %(group_id)s and user_id = %(actor_id)s)
 returning {GROUP_COLUMNS}, (select name from old) as old_name
@@ -61,7 +62,9 @@ def get_member_ids(group_id: UUID) -> set[UUID]:
     """Ids of everyone in the group."""
     with db_service.get_connection() as conn:
         rows = conn.execute(
-            "select user_id from group_members where group_id = %s", (group_id,)
+            "select m.user_id from group_members m join groups g on g.id = m.group_id "
+            "where m.group_id = %s and g.deleted_at is null",
+            (group_id,),
         ).fetchall()
     return {row["user_id"] for row in rows}
 
@@ -75,7 +78,7 @@ def get_version_if_member(group_id: UUID, user_id: UUID) -> int | None:
         row = conn.execute(
             "select g.version from groups g "
             "join group_members m on m.group_id = g.id "
-            "where g.id = %s and m.user_id = %s",
+            "where g.id = %s and m.user_id = %s and g.deleted_at is null",
             (group_id, user_id),
         ).fetchone()
     return row["version"] if row else None
@@ -85,8 +88,52 @@ def is_member(group_id: UUID, user_id: UUID) -> bool:
     """Whether the user belongs to the group."""
     with db_service.get_connection() as conn:
         row = conn.execute(
-            "select exists (select 1 from group_members "
-            "where group_id = %s and user_id = %s) as is_member",
+            "select exists (select 1 from group_members m "
+            "join groups g on g.id = m.group_id "
+            "where m.group_id = %s and m.user_id = %s "
+            "and g.deleted_at is null) as is_member",
             (group_id, user_id),
         ).fetchone()
     return row["is_member"]
+
+
+# Who created the group, whether the actor is in it, and whether anyone still has a
+# non-zero net (paid - owed + settlements paid - settlements received).
+DELETE_FACTS_SQL = """
+select
+  (select created_by from groups where id = %(group_id)s) as created_by,
+  exists (select 1 from group_members m join groups g on g.id = m.group_id
+          where m.group_id = %(group_id)s and m.user_id = %(actor_id)s
+            and g.deleted_at is null) as actor_is_member,
+  exists (
+    select 1 from group_members m
+    where m.group_id = %(group_id)s and (
+      select coalesce(sum(amount), 0) from (
+        select e.amount_centavos as amount from expenses e
+         where e.group_id = m.group_id and e.deleted_at is null and e.paid_by = m.user_id
+        union all
+        select -s.share_centavos from expenses e
+          join expense_splits s on s.expense_id = e.id
+         where e.group_id = m.group_id and e.deleted_at is null and s.user_id = m.user_id
+        union all
+        select amount_centavos from settlements
+         where group_id = m.group_id and deleted_at is null and from_user = m.user_id
+        union all
+        select -amount_centavos from settlements
+         where group_id = m.group_id and deleted_at is null and to_user = m.user_id
+      ) parts) <> 0
+  ) as has_open_balance
+"""
+
+
+def delete_group(group_id: UUID, actor_id: UUID, check: Callable[[dict], None]) -> None:
+    """Soft delete if `check(facts)` passes.
+
+    The group row stays locked until commit, so no expense or payment can slip in
+    between the balance check and the delete.
+    """
+    params = {"group_id": group_id, "actor_id": actor_id}
+    with db_service.get_connection() as conn:
+        conn.execute("select 1 from groups where id = %s for update", (group_id,))
+        check(conn.execute(DELETE_FACTS_SQL, params).fetchone())
+        conn.execute("update groups set deleted_at = now() where id = %s", (group_id,))

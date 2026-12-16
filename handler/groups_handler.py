@@ -5,6 +5,8 @@ from uuid import UUID
 from dto.auth_dto import CurrentUser, ProfileResponse
 from dto.groups_dto import (
     CreateGroupRequest,
+    DeleteGroupResponse,
+    DeleteGroupResult,
     GroupDetails,
     GroupOverviewResponse,
     GroupResponse,
@@ -108,3 +110,27 @@ def get_overview(
         return _etag(version, user.user_id), None
     overview = build_overview(group_id, user.user_id)
     return _etag(overview.group.version, user.user_id), overview
+
+
+def _check_deletion(facts: dict, user_id: UUID) -> None:
+    """Raise unless this member may delete the group right now."""
+    if not facts["actor_is_member"]:
+        raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+    if facts["created_by"] != user_id:
+        raise ApiError(
+            403, "NOT_CREATOR", "Only the group creator can delete the group"
+        )
+    if facts["has_open_balance"]:
+        raise ApiError(
+            409,
+            "BALANCE_NOT_ZERO",
+            "Everyone must be settled up before deleting the group",
+        )
+
+
+def delete_group(group_id: UUID, user: CurrentUser) -> DeleteGroupResponse:
+    """Creator-only soft delete, blocked while anyone has a balance. No overview comes back."""
+    groups_repository.delete_group(
+        group_id, user.user_id, lambda facts: _check_deletion(facts, user.user_id)
+    )
+    return DeleteGroupResponse(item=DeleteGroupResult(message="Group deleted."))

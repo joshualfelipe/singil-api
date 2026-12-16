@@ -32,8 +32,9 @@ referenced as (
        unnest(array['paid_by', 'from_user', 'to_user']) as key
   where item->>key is not null
 )
-select exists (select 1 from group_members
-               where group_id = %(group_id)s and user_id = %(user_id)s) as is_member,
+select exists (select 1 from group_members m join groups g on g.id = m.group_id
+               where m.group_id = %(group_id)s and m.user_id = %(user_id)s
+                 and g.deleted_at is null) as is_member,
        page.page || jsonb_build_object('former_members', (
          select coalesce(jsonb_agg(
            jsonb_build_object('user_id', p.id, 'name', p.name,

@@ -40,8 +40,8 @@ ACTIVITY_PAGE_SIZE = 20
 # change (D12). The snapshots hold everything needed, so no joins.
 LIST_ACTIVITY_SQL = """
 with member as (
-  select 1 from group_members
-  where group_id = %(group_id)s and user_id = %(user_id)s
+  select 1 from group_members m join groups g on g.id = m.group_id
+  where m.group_id = %(group_id)s and m.user_id = %(user_id)s and g.deleted_at is null
 ),
 visible as (
   select a.id, a.action, a.actor, a.entity_id, a.before, a.after, a.created_at

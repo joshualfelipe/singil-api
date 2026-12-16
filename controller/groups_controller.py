@@ -10,6 +10,7 @@ from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser
 from dto.groups_dto import (
     CreateGroupRequest,
+    DeleteGroupResponse,
     GroupDetails,
     GroupOverviewResponse,
     GroupResponse,
@@ -54,3 +55,8 @@ def rename_group(
     user: CurrentUser = Depends(get_current_user),
 ):
     return groups_handler.rename_group(group_id, request, user)
+
+
+@router.delete("/groups/{group_id}", response_model=DeleteGroupResponse)
+def delete_group(group_id: UUID, user: CurrentUser = Depends(get_current_user)):
+    return groups_handler.delete_group(group_id, user)

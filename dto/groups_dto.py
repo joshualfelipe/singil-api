@@ -19,6 +19,16 @@ class CreateGroupRequest(BaseModel):
     name: GroupName
 
 
+class DeleteGroupResult(BaseModel):
+    message: str
+
+
+class DeleteGroupResponse(BaseModel):
+    """No overview: the group is gone for everyone."""
+
+    item: DeleteGroupResult
+
+
 class RenameGroupRequest(BaseModel):
     name: GroupName
 

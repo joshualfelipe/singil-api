@@ -59,7 +59,7 @@ select profile.*, (
     'my_net_centavos', ({MY_NET_SQL})
   ) order by g.created_at desc, g.id), '[]'::jsonb)
   from groups g join group_members m on m.group_id = g.id
-  where m.user_id = %(id)s
+  where m.user_id = %(id)s and g.deleted_at is null
 ) as groups
 from profile
 """

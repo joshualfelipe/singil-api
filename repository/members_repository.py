@@ -10,8 +10,8 @@ from service import db_service
 # adds it. `on conflict do nothing` makes adding an existing member a no-op.
 ADD_MEMBER_SQL = """
 with actor as (
-  select 1 from group_members
-  where group_id = %(group_id)s and user_id = %(actor_id)s
+  select 1 from group_members m join groups g on g.id = m.group_id
+  where m.group_id = %(group_id)s and m.user_id = %(actor_id)s and g.deleted_at is null
 ),
 target as (
   select id, name from profiles
@@ -58,8 +58,9 @@ LOCK_GROUP_SQL = "select 1 from groups where id = %s for update"
 REMOVAL_FACTS_SQL = """
 select
   (select created_by from groups where id = %(group_id)s) as created_by,
-  exists (select 1 from group_members
-          where group_id = %(group_id)s and user_id = %(actor_id)s) as actor_is_member,
+  exists (select 1 from group_members m join groups g on g.id = m.group_id
+          where m.group_id = %(group_id)s and m.user_id = %(actor_id)s
+            and g.deleted_at is null) as actor_is_member,
   (select p.name from group_members m join profiles p on p.id = m.user_id
    where m.group_id = %(group_id)s and m.user_id = %(target_id)s) as target_name,
   (select coalesce(sum(amount), 0) from (

@@ -160,3 +160,59 @@ def test_rename_group_requires_a_token():
     response = TestClient(app).patch(f"/api/v1/groups/{uuid4()}", json={"name": "A"})
 
     assert response.status_code == 401
+
+
+def deletion_facts(**overrides) -> dict:
+    return {
+        "created_by": USER.user_id,
+        "actor_is_member": True,
+        "has_open_balance": False,
+        **overrides,
+    }
+
+
+def run_deletion_with(repo, facts):
+    """The mocked repository still runs the handler's check, like the real one."""
+    repo.delete_group.side_effect = lambda group_id, actor_id, check: check(facts)
+
+
+def test_delete_group_by_the_creator(client, repo):
+    run_deletion_with(repo, deletion_facts())
+    group_id = uuid4()
+
+    response = client.delete(f"/api/v1/groups/{group_id}")
+
+    assert response.status_code == 200
+    assert response.json() == {"item": {"message": "Group deleted."}}
+    assert repo.delete_group.call_args.args[:2] == (group_id, USER.user_id)
+
+
+def test_delete_group_is_forbidden_for_other_members(client, repo):
+    run_deletion_with(repo, deletion_facts(created_by=uuid4()))
+
+    response = client.delete(f"/api/v1/groups/{uuid4()}")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "NOT_CREATOR"
+
+
+def test_delete_group_is_forbidden_for_non_members_and_missing_groups(client, repo):
+    run_deletion_with(repo, deletion_facts(created_by=None, actor_is_member=False))
+
+    response = client.delete(f"/api/v1/groups/{uuid4()}")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "NOT_A_MEMBER"
+
+
+def test_delete_group_is_blocked_while_anyone_has_a_balance(client, repo):
+    run_deletion_with(repo, deletion_facts(has_open_balance=True))
+
+    response = client.delete(f"/api/v1/groups/{uuid4()}")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "BALANCE_NOT_ZERO"
+
+
+def test_delete_group_requires_a_token():
+    assert TestClient(app).delete(f"/api/v1/groups/{uuid4()}").status_code in (401, 403)
