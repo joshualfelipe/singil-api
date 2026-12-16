@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from repository import activity_repository
 from service import db_service
 
 EXPENSE_COLUMNS = (
@@ -10,8 +11,21 @@ EXPENSE_COLUMNS = (
 )
 
 
+def _split_rows(shares: dict[UUID, int]) -> list[dict]:
+    return [{"user_id": user_id, "share_centavos": s} for user_id, s in shares.items()]
+
+
+def _write_splits(conn, expense_id: UUID, shares: dict[UUID, int]) -> None:
+    with conn.cursor() as cursor:
+        cursor.executemany(
+            "insert into expense_splits (expense_id, user_id, share_centavos) "
+            "values (%s, %s, %s)",
+            [(expense_id, user_id, share) for user_id, share in shares.items()],
+        )
+
+
 def insert_expense(group_id: UUID, data: dict, shares: dict[UUID, int]) -> dict:
-    """Insert expense and splits in one transaction."""
+    """Insert expense and splits and log it, all in one transaction."""
     with db_service.get_connection() as conn:
         expense = conn.execute(
             "insert into expenses (group_id, description, amount_centavos, paid_by, "
@@ -21,16 +35,18 @@ def insert_expense(group_id: UUID, data: dict, shares: dict[UUID, int]) -> dict:
             f"returning {EXPENSE_COLUMNS}",
             {**data, "group_id": group_id},
         ).fetchone()
-        with conn.cursor() as cursor:
-            cursor.executemany(
-                "insert into expense_splits (expense_id, user_id, share_centavos) "
-                "values (%s, %s, %s)",
-                [(expense["id"], user_id, share) for user_id, share in shares.items()],
-            )
-    splits = [
-        {"user_id": user_id, "share_centavos": s} for user_id, s in shares.items()
-    ]
-    return {**expense, "splits": splits}
+        _write_splits(conn, expense["id"], shares)
+        created = {**expense, "splits": _split_rows(shares)}
+        activity_repository.log_activity(
+            conn,
+            group_id,
+            data["created_by"],
+            "expense.created",
+            expense["id"],
+            None,
+            created,
+        )
+    return created
 
 
 def update_expense(expense_id: UUID, data: dict, shares: dict[UUID, int]) -> dict:

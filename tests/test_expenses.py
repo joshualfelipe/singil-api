@@ -194,3 +194,28 @@ def test_create_expense_requires_a_token():
     response = TestClient(app).post(URL, json=expense_body())
 
     assert response.status_code == 401
+
+
+def test_insert_expense_logs_an_expense_created_entry(mocker):
+    from repository import expenses_repository
+
+    conn = mocker.MagicMock()
+    conn.execute.return_value.fetchone.return_value = {"id": EXPENSE_ID}
+    borrow = mocker.patch("repository.expenses_repository.db_service.get_connection")
+    borrow.return_value.__enter__.return_value = conn
+    log = mocker.patch(
+        "repository.expenses_repository.activity_repository.log_activity"
+    )
+    data = {"created_by": ME.user_id}
+
+    expenses_repository.insert_expense(GROUP_ID, data, {ME.user_id: 100})
+
+    group_id, actor, action, entity_id, before, after = log.call_args.args[1:]
+    assert (group_id, actor, action, entity_id) == (
+        GROUP_ID,
+        ME.user_id,
+        "expense.created",
+        EXPENSE_ID,
+    )
+    assert before is None
+    assert after["splits"] == [{"user_id": ME.user_id, "share_centavos": 100}]
