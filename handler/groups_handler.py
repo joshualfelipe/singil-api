@@ -12,6 +12,7 @@ from dto.groups_dto import (
     GroupResponse,
     MemberResponse,
     RenameGroupRequest,
+    TransferOwnershipRequest,
 )
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
@@ -126,6 +127,35 @@ def _check_deletion(facts: dict, user_id: UUID) -> None:
             "BALANCE_NOT_ZERO",
             "Everyone must be settled up before deleting the group",
         )
+
+
+def _check_transfer(facts: dict, user_id: UUID, new_owner_id: UUID) -> None:
+    """Raise unless the creator is handing the group to another member."""
+    if not facts["actor_is_member"]:
+        raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+    if facts["created_by"] != user_id:
+        raise ApiError(
+            403, "NOT_CREATOR", "Only the group creator can transfer ownership"
+        )
+    if new_owner_id == user_id:
+        raise ApiError(400, "ALREADY_OWNER", "You already own this group")
+    if not facts["new_owner_is_member"]:
+        raise ApiError(404, "MEMBER_NOT_FOUND", "That person isn't in this group")
+
+
+def transfer_ownership(
+    group_id: UUID, request: TransferOwnershipRequest, user: CurrentUser
+) -> MutationResponse[GroupDetails]:
+    """Creator-only: make another member the owner; returns the group and the fresh overview."""
+    group = groups_repository.transfer_ownership(
+        group_id,
+        user.user_id,
+        request.new_owner_id,
+        lambda facts: _check_transfer(facts, user.user_id, request.new_owner_id),
+    )
+    return MutationResponse(
+        item=GroupDetails(**group), overview=build_overview(group_id, user.user_id)
+    )
 
 
 def delete_group(group_id: UUID, user: CurrentUser) -> DeleteGroupResponse:

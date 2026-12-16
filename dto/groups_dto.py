@@ -33,6 +33,10 @@ class RenameGroupRequest(BaseModel):
     name: GroupName
 
 
+class TransferOwnershipRequest(BaseModel):
+    new_owner_id: UUID
+
+
 class GroupSummary(BaseModel):
     """One row of "my groups"; my_net_centavos is positive when I am owed."""
 

@@ -216,3 +216,77 @@ def test_delete_group_is_blocked_while_anyone_has_a_balance(client, repo):
 
 def test_delete_group_requires_a_token():
     assert TestClient(app).delete(f"/api/v1/groups/{uuid4()}").status_code in (401, 403)
+
+
+def transfer_facts(**overrides) -> dict:
+    return {
+        "created_by": USER.user_id,
+        "actor_is_member": True,
+        "new_owner_is_member": True,
+        "actor_name": "Ana",
+        "new_owner_name": "Ben",
+        **overrides,
+    }
+
+
+def run_transfer_with(repo, facts):
+    """The mocked repository still runs the handler's check, like the real one."""
+
+    def transfer(group_id, actor_id, new_owner_id, check):
+        check(facts)
+        return group_row()
+
+    repo.transfer_ownership.side_effect = transfer
+
+
+def transfer(client, new_owner_id=None):
+    return client.post(
+        f"/api/v1/groups/{uuid4()}/transfer-ownership",
+        json={"new_owner_id": str(new_owner_id or uuid4())},
+    )
+
+
+def test_the_creator_can_hand_the_group_to_a_member(client, repo):
+    run_transfer_with(repo, transfer_facts())
+    new_owner = uuid4()
+
+    response = transfer(client, new_owner)
+
+    assert response.status_code == 200
+    assert response.json()["overview"]["group"]["name"] == "Trip"
+    assert repo.transfer_ownership.call_args.args[1:3] == (USER.user_id, new_owner)
+
+
+@pytest.mark.parametrize(
+    ("facts", "status", "code"),
+    [
+        ({"actor_is_member": False}, 403, "NOT_A_MEMBER"),
+        ({"created_by": uuid4()}, 403, "NOT_CREATOR"),
+        ({"new_owner_is_member": False}, 404, "MEMBER_NOT_FOUND"),
+    ],
+)
+def test_a_transfer_is_refused_when_the_check_fails(client, repo, facts, status, code):
+    run_transfer_with(repo, transfer_facts(**facts))
+
+    response = transfer(client)
+
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code
+
+
+def test_a_creator_cannot_hand_the_group_to_themselves(client, repo):
+    run_transfer_with(repo, transfer_facts())
+
+    response = transfer(client, USER.user_id)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ALREADY_OWNER"
+
+
+def test_transfer_requires_a_token():
+    response = TestClient(app).post(
+        f"/api/v1/groups/{uuid4()}/transfer-ownership",
+        json={"new_owner_id": str(uuid4())},
+    )
+
+    assert response.status_code == 401

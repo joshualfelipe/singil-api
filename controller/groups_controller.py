@@ -15,6 +15,7 @@ from dto.groups_dto import (
     GroupOverviewResponse,
     GroupResponse,
     RenameGroupRequest,
+    TransferOwnershipRequest,
 )
 from dto.mutation_dto import MutationResponse
 from handler import groups_handler, idempotency
@@ -62,6 +63,18 @@ def rename_group(
     user: CurrentUser = Depends(get_current_user),
 ):
     return groups_handler.rename_group(group_id, request, user)
+
+
+@router.post(
+    "/groups/{group_id}/transfer-ownership",
+    response_model=MutationResponse[GroupDetails],
+)
+def transfer_ownership(
+    group_id: UUID,
+    request: TransferOwnershipRequest,
+    user: CurrentUser = Depends(get_current_user),
+):
+    return groups_handler.transfer_ownership(group_id, request, user)
 
 
 @router.delete("/groups/{group_id}", response_model=DeleteGroupResponse)
