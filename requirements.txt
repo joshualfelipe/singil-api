@@ -5,3 +5,4 @@ pydantic-settings==2.14.0
 PyJWT==2.15.1
 psycopg[binary]==3.3.10
 cryptography==48.0.1
+psycopg-pool==3.3.4
