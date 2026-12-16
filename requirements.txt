@@ -3,3 +3,4 @@ uvicorn==0.46.0
 pydantic==2.13.3
 pydantic-settings==2.14.0
 PyJWT==2.15.1
+psycopg[binary]==3.3.10
