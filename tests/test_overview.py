@@ -1,6 +1,8 @@
 import base64
 import json
 
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -183,3 +185,37 @@ def test_overview_history_can_mix_expenses_and_settlements(
     assert [item["type"] for item in body["history"]] == ["expense", "settlement"]
     assert body["history"][1]["from_user"] == str(BEN_ID)
     assert body["settled_count"] == 3
+
+
+def test_a_person_who_left_is_named_in_former_members(
+    client, groups_repo, balances_repo, mocker
+):
+    gone = uuid4()
+    row = overview_row()
+    row["history"][0]["paid_by"] = str(gone)
+    groups_repo.get_version_if_member.return_value = 4
+    balances_repo.get_group_overview.return_value = row
+    names = mocker.patch(
+        "handler.former_members.profiles_repository.get_names",
+        return_value=[{"user_id": gone, "name": "Cara", "avatar_url": None}],
+    )
+
+    body = client.get(f"/api/v1/groups/{GROUP_ID}/overview").json()
+
+    assert body["former_members"] == [
+        {"user_id": str(gone), "name": "Cara", "avatar_url": None}
+    ]
+    names.assert_called_once_with([gone])
+
+
+def test_no_lookup_when_everyone_in_history_is_a_member(
+    client, groups_repo, balances_repo, mocker
+):
+    groups_repo.get_version_if_member.return_value = 4
+    balances_repo.get_group_overview.return_value = overview_row()
+    names = mocker.patch("handler.former_members.profiles_repository.get_names")
+
+    body = client.get(f"/api/v1/groups/{GROUP_ID}/overview").json()
+
+    assert body["former_members"] == []
+    names.assert_not_called()

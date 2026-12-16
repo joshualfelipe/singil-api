@@ -13,7 +13,7 @@ from dto.groups_dto import (
 )
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
-from handler import auth_handler, balances_handler, cursor
+from handler import auth_handler, balances_handler, cursor, former_members
 from repository import balances_repository, groups_repository
 
 
@@ -73,7 +73,11 @@ def build_overview(group_id: UUID, user_id: UUID) -> GroupOverviewResponse:
     row = balances_repository.get_group_overview(group_id, user_id)
     row["suggested_payments"] = _suggested_payments(row, user_id)
     row["next_cursor"] = cursor.encode_cursor(row["next_cursor"])
-    return GroupOverviewResponse.model_validate(row)
+    overview = GroupOverviewResponse.model_validate(row)
+    overview.former_members = former_members.for_history(
+        overview.history, overview.members
+    )
+    return overview
 
 
 def _etag(version: int, user_id: UUID) -> str:

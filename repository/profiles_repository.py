@@ -81,3 +81,13 @@ def get_or_create_profile(
 def get_me(user_id: UUID, name: str, email: str, avatar_url: str | None) -> dict:
     """The profile row (created if missing) with a `groups` list, in one query."""
     return _run(GET_ME_SQL, user_id, name, email, avatar_url)
+
+
+def get_names(user_ids: list[UUID]) -> list[dict]:
+    """user_id, name and avatar_url of these profiles; one statement."""
+    with db_service.get_connection() as conn:
+        return conn.execute(
+            "select id as user_id, name, avatar_url from profiles "
+            "where id = any(%s) order by name",
+            (user_ids,),
+        ).fetchall()
