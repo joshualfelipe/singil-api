@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from dto.groups_dto import GroupSummary
+
 
 class CurrentUser(BaseModel):
     """The signed-in user, read from the Supabase JWT claims."""
@@ -16,10 +18,16 @@ class CurrentUser(BaseModel):
 
 
 class ProfileResponse(BaseModel):
-    """GET /me. TODO: add my groups with net balance and member count."""
+    """A row of profiles."""
 
     id: UUID
     name: str
     email: str
     avatar_url: str | None
     created_at: datetime
+
+
+class MeResponse(ProfileResponse):
+    """GET /me: the profile plus my groups."""
+
+    groups: list[GroupSummary]

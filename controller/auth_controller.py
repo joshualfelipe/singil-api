@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from dto.auth_dto import CurrentUser, ProfileResponse
+from dto.auth_dto import CurrentUser, MeResponse
 from handler import auth_handler
 
 router = APIRouter(tags=["Auth"])
@@ -16,6 +16,6 @@ def get_current_user(
     return auth_handler.decode_token(credentials.credentials)
 
 
-@router.get("/me", response_model=ProfileResponse)
+@router.get("/me", response_model=MeResponse)
 def me(user: CurrentUser = Depends(get_current_user)):
-    return auth_handler.get_or_create_profile(user)
+    return auth_handler.get_me(user)

@@ -22,6 +22,18 @@ def create_group(name: str, user_id: UUID) -> dict:
     return group
 
 
+def list_user_groups(user_id: UUID) -> list[dict]:
+    """Groups the user belongs to, newest first, with their member count."""
+    with db_service.get_connection() as conn:
+        return conn.execute(
+            "select g.id, g.name, "
+            "(select count(*) from group_members where group_id = g.id) as member_count "
+            "from groups g join group_members m on m.group_id = g.id "
+            "where m.user_id = %s order by g.created_at desc, g.id",
+            (user_id,),
+        ).fetchall()
+
+
 def rename_group(group_id: UUID, name: str) -> dict:
     """Update the group name."""
     raise NotImplementedError  # TODO

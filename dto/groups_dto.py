@@ -21,6 +21,15 @@ class MemberResponse(BaseModel):
     avatar_url: str | None
 
 
+class GroupSummary(BaseModel):
+    """One row of "my groups". TODO: my_net_centavos is 0 until balances exist."""
+
+    id: UUID
+    name: str
+    member_count: int
+    my_net_centavos: int = 0
+
+
 class GroupResponse(BaseModel):
     """TODO: POST /groups should return the group overview once it exists."""
 

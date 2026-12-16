@@ -5,9 +5,10 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 
 from config import settings
-from dto.auth_dto import CurrentUser, ProfileResponse
+from dto.auth_dto import CurrentUser, MeResponse, ProfileResponse
 from error_handlers import ApiError
-from repository import profiles_repository
+from dto.groups_dto import GroupSummary
+from repository import groups_repository, profiles_repository
 
 TOKEN_ALGORITHM = "HS256"
 TOKEN_AUDIENCE = "authenticated"
@@ -70,3 +71,11 @@ def get_or_create_profile(user: CurrentUser) -> ProfileResponse:
         )
         row = profiles_repository.get_profile(user.user_id)
     return ProfileResponse.model_validate(row)
+
+
+def get_me(user: CurrentUser) -> MeResponse:
+    """The caller's profile and the groups they belong to."""
+    profile = get_or_create_profile(user)
+    rows = groups_repository.list_user_groups(user.user_id)
+    groups = [GroupSummary(**row) for row in rows]
+    return MeResponse(**profile.model_dump(), groups=groups)
