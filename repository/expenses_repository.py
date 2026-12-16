@@ -7,7 +7,7 @@ from service import db_service
 
 EXPENSE_COLUMNS = (
     "id, group_id, description, amount_centavos, paid_by, expense_date, "
-    "split_type, note, created_by, created_at, updated_at"
+    "split_type, note, created_by, created_at, updated_at, deleted_at"
 )
 
 
@@ -54,9 +54,29 @@ def update_expense(expense_id: UUID, data: dict, shares: dict[UUID, int]) -> dic
     raise NotImplementedError  # TODO
 
 
+# `involved` is the visibility rule (D12): I paid or I have a split row
+GET_EXPENSE_SQL = f"""
+select {EXPENSE_COLUMNS},
+  coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'user_id', s.user_id, 'share_centavos', s.share_centavos) order by s.user_id)
+    from expense_splits s where s.expense_id = e.id), '[]'::jsonb) as splits,
+  (e.paid_by = %(user_id)s or exists (
+    select 1 from expense_splits s
+    where s.expense_id = e.id and s.user_id = %(user_id)s)) as involved
+from expenses e where e.id = %(expense_id)s
+"""
+
+
 def get_expense(expense_id: UUID, user_id: UUID) -> dict | None:
-    """Single expense, only if the user is involved (D12)."""
-    raise NotImplementedError  # TODO
+    """The expense with its splits and an `involved` flag; None if it does not exist.
+
+    Soft-deleted expenses are returned too (deleted_at is set): restore needs them.
+    """
+    with db_service.get_connection() as conn:
+        return conn.execute(
+            GET_EXPENSE_SQL, {"expense_id": expense_id, "user_id": user_id}
+        ).fetchone()
 
 
 def soft_delete(expense_id: UUID) -> None:

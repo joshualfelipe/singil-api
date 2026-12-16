@@ -26,7 +26,11 @@ def create_expense(
     return expenses_handler.create_expense(group_id, request, user)
 
 
-# TODO: GET /expenses/{id}
+@router.get("/expenses/{expense_id}", response_model=ExpenseResponse)
+def get_expense(expense_id: UUID, user: CurrentUser = Depends(get_current_user)):
+    return expenses_handler.get_expense(expense_id, user)
+
+
 # TODO: PATCH /expenses/{id}
 # TODO: DELETE /expenses/{id}
 # TODO: POST /expenses/{id}/restore

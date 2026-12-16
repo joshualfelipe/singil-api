@@ -159,6 +159,29 @@ def create_expense(
     return MutationResponse(item=ExpenseResponse(**expense), overview=overview)
 
 
+def _load_expense(expense_id: UUID, user_id: UUID) -> dict:
+    """The expense if the caller is involved in it: 404 if missing, 403 if not involved."""
+    expense = expenses_repository.get_expense(expense_id, user_id)
+    if expense is None:
+        raise ApiError(404, "NOT_FOUND", "This item no longer exists")
+    if not expense["involved"]:
+        raise ApiError(403, "NOT_INVOLVED", "You're not part of this expense")
+    return expense
+
+
+def _load_live_expense(expense_id: UUID, user_id: UUID) -> dict:
+    """Like _load_expense, but a soft-deleted expense counts as missing."""
+    expense = _load_expense(expense_id, user_id)
+    if expense["deleted_at"] is not None:
+        raise ApiError(404, "NOT_FOUND", "This item no longer exists")
+    return expense
+
+
+def get_expense(expense_id: UUID, user: CurrentUser) -> ExpenseResponse:
+    """One expense with its splits, only for people involved in it (D12)."""
+    return ExpenseResponse(**_load_live_expense(expense_id, user.user_id))
+
+
 def update_expense(expense_id: UUID, request, user):
     """Check expected_updated_at (409 CONFLICT), replace, log before/after."""
     raise NotImplementedError  # TODO

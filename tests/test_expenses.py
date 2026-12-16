@@ -219,3 +219,55 @@ def test_insert_expense_logs_an_expense_created_entry(mocker):
     )
     assert before is None
     assert after["splits"] == [{"user_id": ME.user_id, "share_centavos": 100}]
+
+
+def loaded_expense(**overrides) -> dict:
+    expense = stored_expense({ME.user_id: 5_001, BEN_ID: 5_000}) | {
+        "deleted_at": None,
+        "involved": True,
+    }
+    return expense | overrides
+
+
+def test_get_expense_returns_it_with_its_splits(client, expenses_repo):
+    expenses_repo.get_expense.return_value = loaded_expense()
+
+    response = client.get(f"/api/v1/expenses/{EXPENSE_ID}")
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["description"] == "Dinner"
+    assert len(body["splits"]) == 2
+    expenses_repo.get_expense.assert_called_once_with(EXPENSE_ID, ME.user_id)
+
+
+def test_get_expense_is_403_when_the_caller_is_not_involved(client, expenses_repo):
+    expenses_repo.get_expense.return_value = loaded_expense(involved=False)
+
+    response = client.get(f"/api/v1/expenses/{EXPENSE_ID}")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "NOT_INVOLVED"
+
+
+def test_get_expense_is_404_when_it_does_not_exist(client, expenses_repo):
+    expenses_repo.get_expense.return_value = None
+
+    response = client.get(f"/api/v1/expenses/{EXPENSE_ID}")
+
+    assert response.status_code == 404
+
+
+def test_get_expense_is_404_when_it_was_deleted(client, expenses_repo):
+    deleted_at = datetime(2026, 12, 17, tzinfo=timezone.utc)
+    expenses_repo.get_expense.return_value = loaded_expense(deleted_at=deleted_at)
+
+    response = client.get(f"/api/v1/expenses/{EXPENSE_ID}")
+
+    assert response.status_code == 404
+
+
+def test_get_expense_requires_a_token():
+    response = TestClient(app).get(f"/api/v1/expenses/{EXPENSE_ID}")
+
+    assert response.status_code == 401
