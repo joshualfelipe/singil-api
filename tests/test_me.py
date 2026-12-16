@@ -58,11 +58,13 @@ def test_me_passes_the_token_claims_so_first_sign_in_creates_the_profile(client,
 
 def test_me_lists_my_groups(client, repo):
     group_id = uuid4()
+    creator_id = str(uuid4())
     repo.get_me.return_value = me_row(
         groups=[
             {
                 "id": str(group_id),
                 "name": "Trip",
+                "created_by": creator_id,
                 "member_count": 3,
                 "my_net_centavos": -2_500,
             }
@@ -75,6 +77,7 @@ def test_me_lists_my_groups(client, repo):
         {
             "id": str(group_id),
             "name": "Trip",
+            "created_by": creator_id,
             "member_count": 3,
             "my_net_centavos": -2_500,
         }

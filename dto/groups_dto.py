@@ -38,6 +38,7 @@ class GroupSummary(BaseModel):
 
     id: UUID
     name: str
+    created_by: UUID
     member_count: int
     my_net_centavos: int = 0
 

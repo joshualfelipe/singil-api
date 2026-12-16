@@ -55,6 +55,7 @@ select profile.*, (
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', g.id,
     'name', g.name,
+    'created_by', g.created_by,
     'member_count', (select count(*) from group_members where group_id = g.id),
     'my_net_centavos', ({MY_NET_SQL})
   ) order by g.created_at desc, g.id), '[]'::jsonb)
