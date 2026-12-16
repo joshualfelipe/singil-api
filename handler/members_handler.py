@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from dto.auth_dto import CurrentUser
-from dto.members_dto import AddMemberRequest, AddMemberResult
+from dto.members_dto import AddMemberRequest, AddMemberResult, RemoveMemberResult
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
 from handler import groups_handler
@@ -25,3 +25,40 @@ def add_member(
     return MutationResponse(
         item=AddMemberResult(message=NEUTRAL_MESSAGE), overview=overview
     )
+
+
+def _check_removal(facts: dict, actor_id: UUID, target_id: UUID) -> None:
+    """Raise unless the creator may remove this member right now."""
+    if not facts["actor_is_member"]:
+        raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+    if facts["created_by"] != actor_id:
+        raise ApiError(
+            403, "NOT_GROUP_CREATOR", "Only the group creator can remove members"
+        )
+    if target_id == actor_id:
+        raise ApiError(
+            400, "CANNOT_REMOVE_CREATOR", "The group creator can't be removed"
+        )
+    if facts["target_name"] is None:
+        raise ApiError(404, "MEMBER_NOT_FOUND", "That person is not in the group")
+    if facts["net_centavos"] != 0:
+        raise ApiError(
+            409,
+            "BALANCE_NOT_ZERO",
+            "Settle up with this person before removing them from the group",
+        )
+
+
+def remove_member(
+    group_id: UUID, target_id: UUID, user: CurrentUser
+) -> MutationResponse[RemoveMemberResult]:
+    """Creator-only; blocked while the person has a balance in the group."""
+    facts = members_repository.remove_member(
+        group_id,
+        user.user_id,
+        target_id,
+        lambda facts: _check_removal(facts, user.user_id, target_id),
+    )
+    overview = groups_handler.build_overview(group_id, user.user_id)
+    message = f"{facts['target_name']} was removed from the group."
+    return MutationResponse(item=RemoveMemberResult(message=message), overview=overview)

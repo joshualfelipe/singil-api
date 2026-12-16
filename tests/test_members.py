@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from controller.auth_controller import get_current_user
 from dto.groups_dto import GroupOverviewResponse
 from main import app
-from tests.factories import GROUP_ID, ME, overview_row
+from tests.factories import BEN_ID, GROUP_ID, ME, overview_row
 
 URL = f"/api/v1/groups/{GROUP_ID}/members"
 
@@ -85,3 +85,93 @@ def test_invalid_email_is_422(client, repo):
 
     assert response.status_code == 422
     repo.add_member_by_email.assert_not_called()
+
+
+REMOVE_URL = f"/api/v1/groups/{GROUP_ID}/members/{BEN_ID}"
+
+
+def facts(**overrides) -> dict:
+    """What the repository reads before deleting: ME created the group, Ben is in it."""
+    return {
+        "created_by": ME.user_id,
+        "actor_is_member": True,
+        "target_name": "Ben",
+        "net_centavos": 0,
+    } | overrides
+
+
+def run_check_on(repo, repo_facts: dict) -> None:
+    """Make the mocked repository run the handler's check like the real one does."""
+
+    def fake_remove(group_id, actor_id, target_id, check):
+        check(repo_facts)
+        return repo_facts
+
+    repo.remove_member.side_effect = fake_remove
+
+
+def test_creator_removes_a_member_with_a_zero_balance(client, repo):
+    run_check_on(repo, facts())
+
+    response = client.delete(REMOVE_URL)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["item"]["message"] == "Ben was removed from the group."
+    assert body["overview"]["group"]["name"] == "Trip"
+    args = repo.remove_member.call_args.args
+    assert args[:3] == (GROUP_ID, ME.user_id, BEN_ID)
+
+
+def test_removal_is_creator_only(client, repo):
+    run_check_on(repo, facts(created_by=uuid4()))
+
+    response = client.delete(REMOVE_URL)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "NOT_GROUP_CREATOR"
+
+
+def test_outsider_cannot_remove_anyone(client, repo):
+    run_check_on(repo, facts(actor_is_member=False, created_by=None))
+
+    response = client.delete(REMOVE_URL)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "NOT_A_MEMBER"
+
+
+def test_creator_cannot_remove_themselves(client, repo):
+    run_check_on(repo, facts())
+
+    response = client.delete(f"/api/v1/groups/{GROUP_ID}/members/{ME.user_id}")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "CANNOT_REMOVE_CREATOR"
+
+
+def test_removing_someone_who_is_not_a_member_is_404(client, repo):
+    run_check_on(repo, facts(target_name=None))
+
+    response = client.delete(REMOVE_URL)
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "MEMBER_NOT_FOUND"
+
+
+@pytest.mark.parametrize("net", [5_000, -5_000])
+def test_removal_is_blocked_while_a_balance_is_open(client, repo, net):
+    run_check_on(repo, facts(net_centavos=net))
+
+    response = client.delete(REMOVE_URL)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "BALANCE_NOT_ZERO"
+    assert "Settle up" in response.json()["error"]["message"]
+
+
+def test_invalid_user_id_is_422(client, repo):
+    response = client.delete(f"/api/v1/groups/{GROUP_ID}/members/not-a-uuid")
+
+    assert response.status_code == 422
+    repo.remove_member.assert_not_called()

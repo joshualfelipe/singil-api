@@ -23,3 +23,7 @@ class AddMemberResult(BaseModel):
     """The same message whether or not the email has an account (spec 8)."""
 
     message: str
+
+
+class RemoveMemberResult(BaseModel):
+    message: str

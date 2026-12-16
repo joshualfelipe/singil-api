@@ -1,5 +1,6 @@
 """Data access for members (spec D3)."""
 
+from typing import Callable
 from uuid import UUID
 
 from repository import activity_repository
@@ -48,3 +49,69 @@ def add_member_by_email(group_id: UUID, actor_id: UUID, email: str) -> dict:
                 {"user_id": result["added_user_id"], "name": result["added_name"]},
             )
     return result
+
+
+LOCK_GROUP_SQL = "select 1 from groups where id = %s for update"
+
+# Who is who, plus the target's net over non-deleted rows (paid - owed + settlements
+# paid - settlements received); removal is only allowed when it is exactly 0.
+REMOVAL_FACTS_SQL = """
+select
+  (select created_by from groups where id = %(group_id)s) as created_by,
+  exists (select 1 from group_members
+          where group_id = %(group_id)s and user_id = %(actor_id)s) as actor_is_member,
+  (select p.name from group_members m join profiles p on p.id = m.user_id
+   where m.group_id = %(group_id)s and m.user_id = %(target_id)s) as target_name,
+  (select coalesce(sum(amount), 0) from (
+     select e.amount_centavos as amount from expenses e
+      where e.group_id = %(group_id)s and e.deleted_at is null
+        and e.paid_by = %(target_id)s
+     union all
+     select -s.share_centavos from expenses e
+       join expense_splits s on s.expense_id = e.id
+      where e.group_id = %(group_id)s and e.deleted_at is null
+        and s.user_id = %(target_id)s
+     union all
+     select amount_centavos from settlements
+      where group_id = %(group_id)s and deleted_at is null
+        and from_user = %(target_id)s
+     union all
+     select -amount_centavos from settlements
+      where group_id = %(group_id)s and deleted_at is null
+        and to_user = %(target_id)s) parts) as net_centavos
+"""
+
+
+def remove_member(
+    group_id: UUID,
+    actor_id: UUID,
+    target_id: UUID,
+    check: Callable[[dict], None],
+) -> dict:
+    """Delete the membership if `check(facts)` passes; returns the facts.
+
+    `check` gets created_by, actor_is_member, target_name (None when the target is
+    not a member) and net_centavos, and raises to abort before anything changes.
+    The group row stays locked until commit, so a concurrent change to the group
+    cannot slip in between the balance check and the delete. The member.removed
+    activity entry commits with the delete.
+    """
+    params = {"group_id": group_id, "actor_id": actor_id, "target_id": target_id}
+    with db_service.get_connection() as conn:
+        conn.execute(LOCK_GROUP_SQL, (group_id,))
+        facts = conn.execute(REMOVAL_FACTS_SQL, params).fetchone()
+        check(facts)
+        conn.execute(
+            "delete from group_members where group_id = %s and user_id = %s",
+            (group_id, target_id),
+        )
+        activity_repository.log_activity(
+            conn,
+            group_id,
+            actor_id,
+            "member.removed",
+            target_id,
+            {"user_id": target_id, "name": facts["target_name"]},
+            None,
+        )
+    return facts
