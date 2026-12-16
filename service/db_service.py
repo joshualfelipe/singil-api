@@ -21,6 +21,7 @@ POOL_MAX_LIFETIME_SECONDS = 600  # replace connections regularly
 CONNECTION_OPTIONS = {
     "row_factory": dict_row,
     "prepare_threshold": None,  # also works behind a transaction pooler
+    "sslmode": "require",  # never send data or the password unencrypted
     # TCP keepalives stop idle connections from being dropped silently
     "keepalives": 1,
     "keepalives_idle": 30,

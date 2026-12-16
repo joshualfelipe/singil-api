@@ -45,6 +45,10 @@ def _signing_key(token: str):
     return _jwks_client(jwks_url).get_signing_key_from_jwt(token).key
 
 
+def _issuer() -> str:
+    return f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1"
+
+
 def _decode_claims(token: str) -> dict:
     try:
         return jwt.decode(
@@ -52,7 +56,8 @@ def _decode_claims(token: str) -> dict:
             _signing_key(token),
             algorithms=TOKEN_ALGORITHMS,
             audience=TOKEN_AUDIENCE,
-            options={"require": ["exp", "sub"]},
+            issuer=_issuer(),
+            options={"require": ["exp", "sub", "iss"]},
         )
     except jwt.ExpiredSignatureError:
         raise _unauthorized("Token has expired.")

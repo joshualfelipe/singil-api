@@ -47,6 +47,7 @@ def make_token(key=PRIVATE_KEY, **overrides) -> str:
         "sub": USER_ID,
         "email": "ana@example.com",
         "aud": "authenticated",
+        "iss": "https://test.supabase.co/auth/v1",
         "exp": int(time.time()) + 3600,
         "user_metadata": {"full_name": "Ana Cruz"},
     }
@@ -100,6 +101,13 @@ def test_hs256_token_is_rejected():
 
 def test_wrong_audience_is_401():
     assert get_protected(make_token(aud="anon")).status_code == 401
+
+
+def test_token_from_another_project_is_401():
+    assert (
+        get_protected(make_token(iss="https://other.supabase.co/auth/v1")).status_code
+        == 401
+    )
 
 
 def test_token_without_email_is_401():

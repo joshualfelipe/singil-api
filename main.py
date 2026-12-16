@@ -8,6 +8,7 @@ from config import settings
 from controller.router_loader import register_routers
 from error_handlers import register_error_handlers
 from service import db_service
+from service.security import register_security
 
 logging.basicConfig(level=settings.LOG_LEVEL)
 
@@ -19,16 +20,24 @@ async def lifespan(app: FastAPI):
     db_service.close_pool()
 
 
-app = FastAPI(title="Singil API", lifespan=lifespan)
+# The interactive docs and schema are for development only
+DOCS_OFF = {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+app = FastAPI(
+    title="Singil API",
+    lifespan=lifespan,
+    **(DOCS_OFF if settings.ENV == "production" else {}),
+)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "If-None-Match", "Idempotency-Key"],
     expose_headers=["ETag"],
 )
 
+register_security(app)
 register_error_handlers(app)
 register_routers(app)
