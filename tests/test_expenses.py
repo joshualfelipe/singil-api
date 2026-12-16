@@ -96,7 +96,7 @@ def test_create_expense_defaults_the_date_to_today_in_manila(
 ):
     # 16:30 UTC is already the next day in Manila (UTC+8)
     now_utc = datetime(2026, 12, 16, 16, 30, tzinfo=timezone.utc)
-    clock = mocker.patch("handler.expenses_handler.datetime")
+    clock = mocker.patch("service.clock.datetime")
     clock.now.side_effect = lambda tz: now_utc.astimezone(tz)
     body = expense_body()
     del body["expense_date"]

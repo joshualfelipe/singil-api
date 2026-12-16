@@ -1,12 +1,11 @@
 """Expense business logic (spec 6)."""
 
 import math
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 from uuid import UUID
 
-from config import settings
 from dto.auth_dto import CurrentUser
 from dto.expenses_dto import (
     ExpenseRequest,
@@ -19,6 +18,7 @@ from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
 from handler import groups_handler
 from repository import expenses_repository
+from service import clock
 
 
 def _peso(centavos: int) -> str:
@@ -119,11 +119,6 @@ def convert_split(
     return _weighted_shares(amount_centavos, values, payer_id)
 
 
-def _today() -> date:
-    """Today on the Manila calendar, not the server's or the browser's."""
-    return datetime.now(settings.timezone).date()
-
-
 def _check_everyone_is_a_member(request: ExpenseRequest, member_ids: set[UUID]) -> None:
     involved = {request.paid_by} | {p.user_id for p in request.participants}
     if not involved <= member_ids:
@@ -157,7 +152,7 @@ def create_expense(
         request.participants,
         request.paid_by,
     )
-    data = _expense_fields(request, request.expense_date or _today())
+    data = _expense_fields(request, request.expense_date or clock.today())
     expense = expenses_repository.insert_expense(
         group_id, {**data, "created_by": user.user_id}, shares
     )
