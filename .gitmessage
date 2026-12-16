@@ -1,0 +1,7 @@
+# type(scope): subject   (imperative, lower case, no period, <= 72 chars)
+# types: feat fix docs style refactor perf test build ci chore revert
+# scopes: auth groups expenses balances settlements members activity db ci deps docs
+#
+# Body: explain why, not what.
+#
+# Footer: Refs #n  |  BREAKING CHANGE: ...

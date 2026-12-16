@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: singil-api
+    runtime: python
+    region: singapore
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.13.0
+      - key: APP_TIMEZONE
+        value: Asia/Manila
+      # Set these three in the Render dashboard; they are never stored in git
+      - key: SUPABASE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

@@ -1,0 +1,7 @@
+-r requirements.txt
+httpx==0.28.1
+pytest==9.0.3
+ruff==0.8.6
+pytest-mock==3.17.0
+hypothesis==6.176.1
+pip-audit==2.10.1
