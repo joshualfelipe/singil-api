@@ -1,9 +1,63 @@
 """Auth business logic (spec 8, 11e)."""
 
+import jwt
+from fastapi import HTTPException, status
+from pydantic import ValidationError
 
-def decode_token(token: str):
+from config import settings
+from dto.auth_dto import CurrentUser
+from error_handlers import ApiError
+
+TOKEN_ALGORITHM = "HS256"
+TOKEN_AUDIENCE = "authenticated"
+
+
+def _unauthorized(message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=message,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _decode_claims(token: str) -> dict:
+    secret = settings.SUPABASE_JWT_SECRET
+    if not secret:
+        # Never verify against an empty key: anyone could sign such a token
+        raise ApiError(500, "AUTH_NOT_CONFIGURED", "Authentication is not configured.")
+    try:
+        return jwt.decode(
+            token,
+            secret,
+            algorithms=[TOKEN_ALGORITHM],
+            audience=TOKEN_AUDIENCE,
+            options={"require": ["exp", "sub"]},
+        )
+    except jwt.ExpiredSignatureError:
+        raise _unauthorized("Token has expired.")
+    except jwt.InvalidTokenError:
+        raise _unauthorized("Invalid token.")
+
+
+def _display_name(claims: dict) -> str:
+    metadata = claims.get("user_metadata") or {}
+    email = claims.get("email") or ""
+    return metadata.get("full_name") or metadata.get("name") or email.split("@")[0]
+
+
+def decode_token(token: str) -> CurrentUser:
     """Verify the Supabase JWT and return the CurrentUser."""
-    raise NotImplementedError  # TODO
+    claims = _decode_claims(token)
+    metadata = claims.get("user_metadata") or {}
+    try:
+        return CurrentUser(
+            user_id=claims["sub"],
+            email=claims.get("email"),
+            name=_display_name(claims),
+            avatar_url=metadata.get("avatar_url") or metadata.get("picture"),
+        )
+    except ValidationError:
+        raise _unauthorized("Invalid token.")
 
 
 def get_or_create_profile(user):

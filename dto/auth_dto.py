@@ -1,4 +1,17 @@
 """Auth DTOs (spec 7.1, 11e)."""
 
-# TODO: CurrentUser: user_id, email, name, avatar_url from the JWT claims
-# TODO: ProfileResponse: GET /me
+from uuid import UUID
+
+from pydantic import BaseModel
+
+
+class CurrentUser(BaseModel):
+    """The signed-in user, read from the Supabase JWT claims."""
+
+    user_id: UUID
+    email: str
+    name: str
+    avatar_url: str | None = None
+
+
+# TODO: ProfileResponse for GET /me
