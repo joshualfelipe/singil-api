@@ -10,16 +10,18 @@ GROUP_COLUMNS = "id, name, created_by, version, created_at"
 def create_group(name: str, user_id: UUID) -> dict:
     """Insert the group and its creator as a member in one transaction."""
     with db_service.get_connection() as conn:
-        group = conn.execute(
-            f"insert into groups (name, created_by) values (%s, %s) "
-            f"returning {GROUP_COLUMNS}",
+        group_id = conn.execute(
+            "insert into groups (name, created_by) values (%s, %s) returning id",
             (name, user_id),
-        ).fetchone()
+        ).fetchone()["id"]
         conn.execute(
             "insert into group_members (group_id, user_id) values (%s, %s)",
-            (group["id"], user_id),
+            (group_id, user_id),
         )
-    return group
+        # Read it back: adding the member bumped the version
+        return conn.execute(
+            f"select {GROUP_COLUMNS} from groups where id = %s", (group_id,)
+        ).fetchone()
 
 
 def list_user_groups(user_id: UUID) -> list[dict]:
