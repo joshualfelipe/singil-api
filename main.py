@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,10 +7,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from config import settings
 from controller.router_loader import register_routers
 from error_handlers import register_error_handlers
+from service import db_service
 
 logging.basicConfig(level=settings.LOG_LEVEL)
 
-app = FastAPI(title="Singil API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db_service.open_pool()
+    yield
+    db_service.close_pool()
+
+
+app = FastAPI(title="Singil API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
