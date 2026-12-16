@@ -88,3 +88,27 @@ def test_me_requires_a_token():
     response = TestClient(app).get("/api/v1/me")
 
     assert response.status_code == 401
+
+
+def test_update_name_saves_the_trimmed_name(client, repo):
+    repo.update_name.return_value = me_row(name="Ana Reyes")
+
+    response = client.patch("/api/v1/me", json={"name": "  Ana Reyes "})
+
+    assert response.status_code == 200
+    assert response.json()["item"]["name"] == "Ana Reyes"
+    repo.update_name.assert_called_once_with(USER.user_id, "Ana Reyes")
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 61])
+def test_update_name_rejects_a_blank_or_long_name(client, repo, name):
+    response = client.patch("/api/v1/me", json={"name": name})
+
+    assert response.status_code == 422
+    repo.update_name.assert_not_called()
+
+
+def test_update_name_requires_a_token():
+    response = TestClient(app).patch("/api/v1/me", json={"name": "Ana"})
+
+    assert response.status_code == 401

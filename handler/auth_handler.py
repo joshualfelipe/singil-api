@@ -7,7 +7,12 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 
 from config import settings
-from dto.auth_dto import CurrentUser, MeResponse, ProfileResponse
+from dto.auth_dto import (
+    CurrentUser,
+    MeResponse,
+    ProfileResponse,
+    UpdateProfileResponse,
+)
 from error_handlers import ApiError
 from repository import profiles_repository
 
@@ -92,3 +97,11 @@ def get_me(user: CurrentUser) -> MeResponse:
         user.user_id, user.name, user.email, user.avatar_url
     )
     return MeResponse.model_validate(row)
+
+
+def update_name(user: CurrentUser, name: str) -> UpdateProfileResponse:
+    """Change the display name; other people see it everywhere, as names are read live."""
+    row = profiles_repository.update_name(user.user_id, name)
+    if row is None:
+        raise ApiError(404, "PROFILE_NOT_FOUND", "Profile not found.")
+    return UpdateProfileResponse(item=ProfileResponse.model_validate(row))

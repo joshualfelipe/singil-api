@@ -92,3 +92,12 @@ def get_names(user_ids: list[UUID]) -> list[dict]:
             "where id = any(%s) order by name",
             (user_ids,),
         ).fetchall()
+
+
+def update_name(user_id: UUID, name: str) -> dict | None:
+    """Set the display name; one statement. None if the profile is missing."""
+    with db_service.get_connection() as conn:
+        return conn.execute(
+            f"update profiles set name = %s where id = %s returning {PROFILE_COLUMNS}",
+            (name, user_id),
+        ).fetchone()

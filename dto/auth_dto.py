@@ -3,9 +3,16 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from typing import Annotated
+
+from pydantic import BaseModel, StringConstraints
 
 from dto.groups_dto import GroupSummary
+
+
+ProfileName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
+]
 
 
 class CurrentUser(BaseModel):
@@ -31,3 +38,11 @@ class MeResponse(ProfileResponse):
     """GET /me: the profile plus my groups."""
 
     groups: list[GroupSummary]
+
+
+class UpdateProfileRequest(BaseModel):
+    name: ProfileName
+
+
+class UpdateProfileResponse(BaseModel):
+    item: ProfileResponse
