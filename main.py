@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
 from controller.router_loader import register_routers
+from error_handlers import register_error_handlers
 
 logging.basicConfig(level=settings.LOG_LEVEL)
 
@@ -18,4 +19,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+register_error_handlers(app)
 register_routers(app)
