@@ -28,6 +28,10 @@ DB_CLIENT_ERRORS = {
 }
 
 
+# A missing table, column or function: the database lacks a migration the API needs
+SCHEMA_MISMATCH_STATES = {"42P01", "42703", "42883"}
+
+
 class ApiError(Exception):
     """An error with a stable code, e.g. ApiError(400, "SPLIT_SUM_MISMATCH", "...")."""
 
@@ -77,6 +81,20 @@ async def database_error_handler(
         status_code, code, message = DB_CLIENT_ERRORS[error.sqlstate]
         return error_response(status_code, code, message)
     error_id = str(uuid.uuid4())
+    if error.sqlstate in SCHEMA_MISMATCH_STATES:
+        logger.error(
+            "Schema mismatch [%s] on %s %s: %s",
+            error_id,
+            request.method,
+            request.url.path,
+            error,
+        )
+        return error_response(
+            500,
+            "SCHEMA_MISMATCH",
+            "The database is out of date. Apply the latest migrations.",
+            error_id=error_id,
+        )
     logger.error(
         "Database error [%s] on %s %s: sqlstate=%s message=%s",
         error_id,

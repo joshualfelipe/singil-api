@@ -40,6 +40,7 @@ def database_failure(kind: str):
     errors = {
         "unique": psycopg.errors.UniqueViolation("duplicate key on profiles"),
         "foreign": psycopg.errors.ForeignKeyViolation("missing group"),
+        "missing_table": psycopg.errors.UndefinedTable("relation x does not exist"),
         "other": psycopg.errors.InsufficientPrivilege("permission denied for table x"),
     }
     raise errors[kind]
@@ -106,3 +107,13 @@ def test_other_database_errors_are_500_and_hide_details(caplog):
     assert error["code"] == "DATABASE_ERROR"
     assert "permission denied" not in response.text
     assert error["error_id"] in caplog.text
+
+
+def test_missing_table_says_the_database_is_out_of_date():
+    response = client.get("/db/missing_table")
+
+    assert response.status_code == 500
+    error = response.json()["error"]
+    assert error["code"] == "SCHEMA_MISMATCH"
+    assert "migrations" in error["message"]
+    assert "relation" not in error["message"]
