@@ -82,19 +82,20 @@ select
 """
 
 
-def remove_member(
+def _delete_membership(
     group_id: UUID,
     actor_id: UUID,
     target_id: UUID,
     check: Callable[[dict], None],
+    action: str,
 ) -> dict:
     """Delete the membership if `check(facts)` passes; returns the facts.
 
     `check` gets created_by, actor_is_member, target_name (None when the target is
     not a member) and net_centavos, and raises to abort before anything changes.
     The group row stays locked until commit, so a concurrent change to the group
-    cannot slip in between the balance check and the delete. The member.removed
-    activity entry commits with the delete.
+    cannot slip in between the balance check and the delete. The `action` activity
+    entry (member.removed or member.left) commits with the delete.
     """
     params = {"group_id": group_id, "actor_id": actor_id, "target_id": target_id}
     with db_service.get_connection() as conn:
@@ -109,9 +110,19 @@ def remove_member(
             conn,
             group_id,
             actor_id,
-            "member.removed",
+            action,
             target_id,
             {"user_id": target_id, "name": facts["target_name"]},
             None,
         )
     return facts
+
+
+def remove_member(
+    group_id: UUID,
+    actor_id: UUID,
+    target_id: UUID,
+    check: Callable[[dict], None],
+) -> dict:
+    """The creator removes someone (logged as member.removed)."""
+    return _delete_membership(group_id, actor_id, target_id, check, "member.removed")

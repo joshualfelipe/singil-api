@@ -27,10 +27,19 @@ def add_member(
     )
 
 
-def _check_removal(facts: dict, actor_id: UUID, target_id: UUID) -> None:
-    """Raise unless the creator may remove this member right now."""
+def _require_member(facts: dict) -> None:
     if not facts["actor_is_member"]:
         raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+
+
+def _require_zero_balance(facts: dict, message: str) -> None:
+    if facts["net_centavos"] != 0:
+        raise ApiError(409, "BALANCE_NOT_ZERO", message)
+
+
+def _check_removal(facts: dict, actor_id: UUID, target_id: UUID) -> None:
+    """Raise unless the creator may remove this member right now."""
+    _require_member(facts)
     if facts["created_by"] != actor_id:
         raise ApiError(
             403, "NOT_GROUP_CREATOR", "Only the group creator can remove members"
@@ -41,12 +50,9 @@ def _check_removal(facts: dict, actor_id: UUID, target_id: UUID) -> None:
         )
     if facts["target_name"] is None:
         raise ApiError(404, "MEMBER_NOT_FOUND", "That person is not in the group")
-    if facts["net_centavos"] != 0:
-        raise ApiError(
-            409,
-            "BALANCE_NOT_ZERO",
-            "Settle up with this person before removing them from the group",
-        )
+    _require_zero_balance(
+        facts, "Settle up with this person before removing them from the group"
+    )
 
 
 def remove_member(
