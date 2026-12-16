@@ -119,14 +119,29 @@ def convert_split(
     return _weighted_shares(amount_centavos, values, payer_id)
 
 
+def _check_members(involved: set[UUID], member_ids: set[UUID], message: str) -> None:
+    if not involved <= member_ids:
+        raise ApiError(400, "MEMBER_NOT_IN_GROUP", message)
+
+
 def _check_everyone_is_a_member(request: ExpenseRequest, member_ids: set[UUID]) -> None:
     involved = {request.paid_by} | {p.user_id for p in request.participants}
-    if not involved <= member_ids:
-        raise ApiError(
-            400,
-            "MEMBER_NOT_IN_GROUP",
-            "Everyone on the expense must be a member of the group",
-        )
+    _check_members(
+        involved, member_ids, "Everyone on the expense must be a member of the group"
+    )
+
+
+def _check_nobody_has_left(expense: dict, user_id: UUID) -> None:
+    """A restored expense brings its balances back, so everyone on it must still be here."""
+    # splits come back from jsonb, so their ids are strings
+    split_ids = {UUID(str(split["user_id"])) for split in expense["splits"]}
+    involved = {expense["paid_by"]} | split_ids
+    member_ids = groups_handler.get_member_ids(expense["group_id"], user_id)
+    _check_members(
+        involved,
+        member_ids,
+        "Someone on this expense has left the group. Add them back before restoring it",
+    )
 
 
 def _expense_fields(request: ExpenseRequest, expense_date: date) -> dict:
@@ -238,11 +253,10 @@ def restore_expense(
 ) -> MutationResponse[ExpenseResponse]:
     """Undo a soft delete (the Undo toast)."""
     expense = _load_expense(expense_id, user.user_id)
-    restored = (
-        expenses_repository.restore(expense_id, user.user_id, expense)
-        if expense["deleted_at"] is not None
-        else None
-    )
-    if restored is None:
+    if expense["deleted_at"] is None:
+        raise ApiError(409, "NOT_DELETED", "This expense is not deleted")
+    _check_nobody_has_left(expense, user.user_id)
+    restored = expenses_repository.restore(expense_id, user.user_id, expense)
+    if restored is None:  # someone restored it a moment ago
         raise ApiError(409, "NOT_DELETED", "This expense is not deleted")
     return _mutation(restored, expense["splits"], user)

@@ -492,7 +492,7 @@ def test_delete_is_403_when_the_caller_is_not_involved(client, expenses_repo):
     expenses_repo.soft_delete.assert_not_called()
 
 
-def test_restore_undoes_a_delete(client, expenses_repo):
+def test_restore_undoes_a_delete(client, expenses_repo, groups_repo):
     expenses_repo.get_expense.return_value = loaded_expense(deleted_at=DELETED_AT)
     expenses_repo.restore.return_value = changed_expense()
 
@@ -523,6 +523,51 @@ def test_restore_is_403_when_the_caller_is_not_involved(client, expenses_repo):
     response = client.post(f"{EDIT_URL}/restore")
 
     assert response.status_code == 403
+
+
+def test_restore_is_400_when_someone_on_the_expense_has_left(
+    client, expenses_repo, groups_repo
+):
+    expenses_repo.get_expense.return_value = loaded_expense(deleted_at=DELETED_AT)
+    groups_repo.get_member_ids.return_value = {ME.user_id}
+
+    response = client.post(f"{EDIT_URL}/restore")
+
+    error = response.json()["error"]
+    assert response.status_code == 400
+    assert error["code"] == "MEMBER_NOT_IN_GROUP"
+    assert "left the group" in error["message"]
+    expenses_repo.restore.assert_not_called()
+
+
+def test_restore_is_400_when_the_payer_has_left(client, expenses_repo, groups_repo):
+    expenses_repo.get_expense.return_value = loaded_expense(
+        deleted_at=DELETED_AT, paid_by=BEN_ID
+    )
+    groups_repo.get_member_ids.return_value = {ME.user_id}
+
+    response = client.post(f"{EDIT_URL}/restore")
+
+    assert response.status_code == 400
+    expenses_repo.restore.assert_not_called()
+
+
+def test_restore_reads_split_ids_that_arrive_as_strings(
+    client, expenses_repo, groups_repo
+):
+    """Splits are jsonb in the database, so their user ids are strings."""
+    splits = [
+        {"user_id": str(ME.user_id), "share_centavos": 5_001},
+        {"user_id": str(BEN_ID), "share_centavos": 5_000},
+    ]
+    expenses_repo.get_expense.return_value = loaded_expense(
+        deleted_at=DELETED_AT, splits=splits
+    )
+    expenses_repo.restore.return_value = changed_expense()
+
+    response = client.post(f"{EDIT_URL}/restore")
+
+    assert response.status_code == 200
 
 
 def test_delete_logs_expense_deleted_with_before_and_after(mocker):
