@@ -41,6 +41,15 @@ def rename_group(group_id: UUID, name: str) -> dict:
     raise NotImplementedError  # TODO
 
 
+def get_member_ids(group_id: UUID) -> set[UUID]:
+    """Ids of everyone in the group."""
+    with db_service.get_connection() as conn:
+        rows = conn.execute(
+            "select user_id from group_members where group_id = %s", (group_id,)
+        ).fetchall()
+    return {row["user_id"] for row in rows}
+
+
 def get_version(group_id: UUID) -> int:
     """Return groups.version (the overview ETag)."""
     raise NotImplementedError  # TODO

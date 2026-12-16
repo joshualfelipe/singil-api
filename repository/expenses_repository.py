@@ -2,10 +2,35 @@
 
 from uuid import UUID
 
+from service import db_service
+
+EXPENSE_COLUMNS = (
+    "id, group_id, description, amount_centavos, paid_by, expense_date, "
+    "split_type, note, created_by, created_at, updated_at"
+)
+
 
 def insert_expense(group_id: UUID, data: dict, shares: dict[UUID, int]) -> dict:
     """Insert expense and splits in one transaction."""
-    raise NotImplementedError  # TODO
+    with db_service.get_connection() as conn:
+        expense = conn.execute(
+            "insert into expenses (group_id, description, amount_centavos, paid_by, "
+            "expense_date, split_type, note, created_by) values (%(group_id)s, "
+            "%(description)s, %(amount_centavos)s, %(paid_by)s, %(expense_date)s, "
+            "%(split_type)s, %(note)s, %(created_by)s) "
+            f"returning {EXPENSE_COLUMNS}",
+            {**data, "group_id": group_id},
+        ).fetchone()
+        with conn.cursor() as cursor:
+            cursor.executemany(
+                "insert into expense_splits (expense_id, user_id, share_centavos) "
+                "values (%s, %s, %s)",
+                [(expense["id"], user_id, share) for user_id, share in shares.items()],
+            )
+    splits = [
+        {"user_id": user_id, "share_centavos": s} for user_id, s in shares.items()
+    ]
+    return {**expense, "splits": splits}
 
 
 def update_expense(expense_id: UUID, data: dict, shares: dict[UUID, int]) -> dict:

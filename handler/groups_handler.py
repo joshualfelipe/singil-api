@@ -41,6 +41,14 @@ def assert_member(group_id: UUID, user_id: UUID) -> None:
         raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
 
 
+def get_member_ids(group_id: UUID, user_id: UUID) -> set[UUID]:
+    """Everyone in the group; 403 unless the caller is one of them."""
+    member_ids = groups_repository.get_member_ids(group_id)
+    if user_id not in member_ids:
+        raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+    return member_ids
+
+
 def _encode_cursor(cursor: dict | None) -> str | None:
     """An opaque string for the keyset of the last history row shown."""
     if cursor is None:

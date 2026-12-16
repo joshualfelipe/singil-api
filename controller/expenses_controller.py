@@ -1,9 +1,31 @@
-"""Expense routes (spec 7.2).
+"""Expense routes (spec 7.2)."""
 
-No `router` is defined yet, so router_loader skips this file.
-"""
+from uuid import UUID
 
-# TODO: POST /groups/{id}/expenses
+from fastapi import APIRouter, Depends, status
+
+from controller.auth_controller import get_current_user
+from dto.auth_dto import CurrentUser
+from dto.expenses_dto import ExpenseRequest, ExpenseResponse
+from dto.mutation_dto import MutationResponse
+from handler import expenses_handler
+
+router = APIRouter(tags=["Expenses"])
+
+
+@router.post(
+    "/groups/{group_id}/expenses",
+    response_model=MutationResponse[ExpenseResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+def create_expense(
+    group_id: UUID,
+    request: ExpenseRequest,
+    user: CurrentUser = Depends(get_current_user),
+):
+    return expenses_handler.create_expense(group_id, request, user)
+
+
 # TODO: GET /expenses/{id}
 # TODO: PATCH /expenses/{id}
 # TODO: DELETE /expenses/{id}
