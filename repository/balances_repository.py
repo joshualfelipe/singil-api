@@ -2,6 +2,8 @@
 
 from uuid import UUID
 
+from psycopg.types.json import Jsonb
+
 from service import db_service
 
 
@@ -12,3 +14,32 @@ def get_group_overview(group_id: UUID, user_id: UUID) -> dict:
             "select get_group_overview(%s, %s) as overview", (group_id, user_id)
         ).fetchone()
     return row["overview"]
+
+
+HISTORY_PAGE_SIZE = 20
+
+HISTORY_PAGE_SQL = """
+select exists (select 1 from group_members
+               where group_id = %(group_id)s and user_id = %(user_id)s) as is_member,
+       get_history_page(%(group_id)s, %(user_id)s, %(settled)s, %(cursor)s,
+                        %(limit)s) as page
+"""
+
+
+def get_history_page(
+    group_id: UUID, user_id: UUID, settled: bool, cursor: dict | None
+) -> dict:
+    """One page of active (or settled) items the user is involved in.
+
+    Returns is_member and page ({items, next_cursor}); one query for both, so a
+    non-member costs no extra round trip.
+    """
+    params = {
+        "group_id": group_id,
+        "user_id": user_id,
+        "settled": settled,
+        "cursor": Jsonb(cursor) if cursor is not None else None,
+        "limit": HISTORY_PAGE_SIZE,
+    }
+    with db_service.get_connection() as conn:
+        return conn.execute(HISTORY_PAGE_SQL, params).fetchone()

@@ -31,13 +31,6 @@ def log_activity(
     )
 
 
-def list_history(
-    group_id: UUID, user_id: UUID, view: str, cursor: str | None
-) -> list[dict]:
-    """Active or settled items the user is involved in."""
-    raise NotImplementedError  # TODO
-
-
 def list_activity(group_id: UUID, user_id: UUID, cursor: str | None) -> list[dict]:
     """Audit log page."""
     raise NotImplementedError  # TODO

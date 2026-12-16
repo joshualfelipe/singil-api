@@ -44,3 +44,11 @@ class HistoryPage(BaseModel):
 
     items: list[HistoryItem]
     next_cursor: str | None
+
+
+class HistoryCursor(BaseModel):
+    """Where the next page starts: the keyset of the last row shown."""
+
+    item_date: date
+    created_at: datetime
+    id: UUID
