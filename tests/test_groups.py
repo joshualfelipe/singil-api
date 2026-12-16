@@ -47,7 +47,7 @@ def repo(mocker):
     )
     mocker.patch(
         "handler.groups_handler.balances_repository.get_group_overview",
-        return_value=overview_row(),
+        side_effect=lambda *args: overview_row(),
     )
     return mocker.patch("handler.groups_handler.groups_repository")
 

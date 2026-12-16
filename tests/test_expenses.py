@@ -67,7 +67,7 @@ def expenses_repo(mocker):
 @pytest.fixture(autouse=True)
 def overview(mocker):
     repo = mocker.patch("handler.groups_handler.balances_repository")
-    repo.get_group_overview.return_value = overview_row()
+    repo.get_group_overview.side_effect = lambda *args: overview_row()
     return repo
 
 

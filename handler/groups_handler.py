@@ -15,7 +15,7 @@ from dto.groups_dto import (
 )
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
-from handler import auth_handler
+from handler import auth_handler, balances_handler
 from repository import balances_repository, groups_repository
 
 
@@ -71,9 +71,16 @@ def _encode_cursor(cursor: dict | None) -> str | None:
     return base64.urlsafe_b64encode(json.dumps(cursor).encode()).decode()
 
 
+def _suggested_payments(row: dict, user_id: UUID) -> list:
+    """The caller's suggested payments; removes everyone's nets from the row (D12)."""
+    nets = {UUID(net["user_id"]): net["net_centavos"] for net in row.pop("member_nets")}
+    return balances_handler.suggested_payments_for(user_id, nets)
+
+
 def build_overview(group_id: UUID, user_id: UUID) -> GroupOverviewResponse:
     """The group screen for a member, computed by get_group_overview."""
     row = balances_repository.get_group_overview(group_id, user_id)
+    row["suggested_payments"] = _suggested_payments(row, user_id)
     row["next_cursor"] = _encode_cursor(row["next_cursor"])
     return GroupOverviewResponse.model_validate(row)
 

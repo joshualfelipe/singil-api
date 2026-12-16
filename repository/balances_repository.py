@@ -12,8 +12,3 @@ def get_group_overview(group_id: UUID, user_id: UUID) -> dict:
             "select get_group_overview(%s, %s) as overview", (group_id, user_id)
         ).fetchone()
     return row["overview"]
-
-
-def get_net_balances(group_id: UUID) -> dict[UUID, int]:
-    """Net centavos per member."""
-    raise NotImplementedError  # TODO

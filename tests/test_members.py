@@ -28,7 +28,9 @@ def repo(mocker):
 
 
 def _overview():
-    return GroupOverviewResponse.model_validate(overview_row())
+    return GroupOverviewResponse.model_validate(
+        {**overview_row(), "suggested_payments": []}
+    )
 
 
 def result(actor_is_member=True, added_user_id=None):

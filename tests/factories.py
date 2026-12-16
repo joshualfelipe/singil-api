@@ -25,7 +25,10 @@ def overview_row(next_cursor=None) -> dict:
         ],
         "my_net_centavos": 5_000,
         "my_balances": [{"user_id": str(BEN_ID), "balance_centavos": 5_000}],
-        "suggested_payments": [],
+        "member_nets": [
+            {"user_id": str(ME.user_id), "net_centavos": 5_000},
+            {"user_id": str(BEN_ID), "net_centavos": -5_000},
+        ],
         "history": [
             {
                 "type": "expense",

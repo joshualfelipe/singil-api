@@ -28,7 +28,7 @@ def balances_repo(mocker):
 
 def test_overview_returns_the_screen_for_a_member(client, groups_repo, balances_repo):
     groups_repo.get_version_if_member.return_value = 4
-    balances_repo.get_group_overview.return_value = overview_row()
+    balances_repo.get_group_overview.side_effect = lambda *args: overview_row()
 
     response = client.get(f"/api/v1/groups/{GROUP_ID}/overview")
 
@@ -84,7 +84,7 @@ def test_overview_sends_an_etag_for_the_current_version(
     client, groups_repo, balances_repo
 ):
     groups_repo.get_version_if_member.return_value = 4
-    balances_repo.get_group_overview.return_value = overview_row()
+    balances_repo.get_group_overview.side_effect = lambda *args: overview_row()
 
     response = client.get(f"/api/v1/groups/{GROUP_ID}/overview")
 
@@ -111,7 +111,7 @@ def test_overview_is_200_again_after_the_version_changes(
     client, groups_repo, balances_repo
 ):
     groups_repo.get_version_if_member.return_value = 4
-    balances_repo.get_group_overview.return_value = overview_row()
+    balances_repo.get_group_overview.side_effect = lambda *args: overview_row()
 
     response = client.get(
         f"/api/v1/groups/{GROUP_ID}/overview", headers={"If-None-Match": etag_for(3)}
@@ -136,7 +136,7 @@ def test_overview_304_check_ignores_weak_prefix_and_lists(
 
 def test_an_etag_from_another_user_does_not_match(client, groups_repo, balances_repo):
     groups_repo.get_version_if_member.return_value = 4
-    balances_repo.get_group_overview.return_value = overview_row()
+    balances_repo.get_group_overview.side_effect = lambda *args: overview_row()
     other_users_etag = f'"4-{BEN_ID.hex}"'
 
     response = client.get(
@@ -145,3 +145,17 @@ def test_an_etag_from_another_user_does_not_match(client, groups_repo, balances_
     )
 
     assert response.status_code == 200
+
+
+def test_overview_suggests_payments_from_everyones_nets_but_hides_the_nets(
+    client, groups_repo, balances_repo
+):
+    groups_repo.get_version_if_member.return_value = 4
+    balances_repo.get_group_overview.side_effect = lambda *args: overview_row()
+
+    body = client.get(f"/api/v1/groups/{GROUP_ID}/overview").json()
+
+    assert body["suggested_payments"] == [
+        {"from_user": str(BEN_ID), "to_user": str(ME.user_id), "amount_centavos": 5_000}
+    ]
+    assert "member_nets" not in body
