@@ -1,14 +1,12 @@
-"""Auth routes (spec 7.1).
+"""Auth routes (spec 7.1)."""
 
-No `router` is defined yet, so router_loader skips this file.
-"""
-
-from fastapi import Depends
+from fastapi import APIRouter, Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from dto.auth_dto import CurrentUser
+from dto.auth_dto import CurrentUser, ProfileResponse
 from handler import auth_handler
 
+router = APIRouter(tags=["Auth"])
 security = HTTPBearer()
 
 
@@ -18,4 +16,6 @@ def get_current_user(
     return auth_handler.decode_token(credentials.credentials)
 
 
-# TODO: GET /me: profile, created on first sign-in
+@router.get("/me", response_model=ProfileResponse)
+def me(user: CurrentUser = Depends(get_current_user)):
+    return auth_handler.get_or_create_profile(user)

@@ -5,8 +5,9 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 
 from config import settings
-from dto.auth_dto import CurrentUser
+from dto.auth_dto import CurrentUser, ProfileResponse
 from error_handlers import ApiError
+from repository import profiles_repository
 
 TOKEN_ALGORITHM = "HS256"
 TOKEN_AUDIENCE = "authenticated"
@@ -60,6 +61,12 @@ def decode_token(token: str) -> CurrentUser:
         raise _unauthorized("Invalid token.")
 
 
-def get_or_create_profile(user):
+def get_or_create_profile(user: CurrentUser) -> ProfileResponse:
     """Return the profile, creating it from token claims on first sign-in."""
-    raise NotImplementedError  # TODO
+    row = profiles_repository.get_profile(user.user_id)
+    if row is None:
+        profiles_repository.create_profile(
+            user.user_id, user.name, user.email, user.avatar_url
+        )
+        row = profiles_repository.get_profile(user.user_id)
+    return ProfileResponse.model_validate(row)

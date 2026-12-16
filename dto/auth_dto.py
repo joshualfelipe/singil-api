@@ -1,5 +1,6 @@
 """Auth DTOs (spec 7.1, 11e)."""
 
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -14,4 +15,11 @@ class CurrentUser(BaseModel):
     avatar_url: str | None = None
 
 
-# TODO: ProfileResponse for GET /me
+class ProfileResponse(BaseModel):
+    """GET /me. TODO: add my groups with net balance and member count."""
+
+    id: UUID
+    name: str
+    email: str
+    avatar_url: str | None
+    created_at: datetime
