@@ -563,3 +563,18 @@ def test_delete_changes_nothing_when_already_deleted(mocker):
 
     assert expenses_repository.soft_delete(EXPENSE_ID, ME.user_id, {}) is None
     log.assert_not_called()
+
+
+def test_edit_of_an_expense_that_still_lists_a_person_who_left_is_400(
+    client, editable, groups_repo
+):
+    """Ben was removed after the expense was made; saving it unchanged must say why."""
+    groups_repo.get_member_ids.return_value = {ME.user_id}
+
+    response = client.patch(EDIT_URL, json=edit_body())
+
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "MEMBER_NOT_IN_GROUP"
+    assert "member" in error["message"]
+    editable.update_expense.assert_not_called()
