@@ -175,3 +175,74 @@ def test_invalid_user_id_is_422(client, repo):
 
     assert response.status_code == 422
     repo.remove_member.assert_not_called()
+
+
+LEAVE_URL = f"/api/v1/groups/{GROUP_ID}/members/me"
+
+
+def leaving_facts(**overrides) -> dict:
+    """The caller (ME) is an ordinary member; somebody else created the group."""
+    return facts(created_by=uuid4(), target_name=ME.name) | overrides
+
+
+def run_leave_check_on(repo, repo_facts: dict) -> None:
+    def fake_leave(group_id, user_id, check):
+        check(repo_facts)
+        return repo_facts
+
+    repo.leave_group.side_effect = fake_leave
+
+
+def test_a_member_with_a_zero_balance_can_leave(client, repo):
+    run_leave_check_on(repo, leaving_facts())
+
+    response = client.delete(LEAVE_URL)
+
+    assert response.status_code == 200
+    assert response.json() == {"item": {"message": "You left the group."}}
+    assert repo.leave_group.call_args.args[:2] == (GROUP_ID, ME.user_id)
+    repo.remove_member.assert_not_called()
+
+
+def test_leaving_returns_no_overview(client, repo):
+    run_leave_check_on(repo, leaving_facts())
+
+    response = client.delete(LEAVE_URL)
+
+    assert "overview" not in response.json()
+
+
+def test_the_creator_cannot_leave(client, repo):
+    run_leave_check_on(repo, leaving_facts(created_by=ME.user_id))
+
+    response = client.delete(LEAVE_URL)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "CREATOR_CANNOT_LEAVE"
+
+
+def test_an_outsider_cannot_leave(client, repo):
+    run_leave_check_on(repo, leaving_facts(actor_is_member=False, target_name=None))
+
+    response = client.delete(LEAVE_URL)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "NOT_A_MEMBER"
+
+
+@pytest.mark.parametrize("net", [5_000, -5_000])
+def test_leaving_is_blocked_while_a_balance_is_open(client, repo, net):
+    run_leave_check_on(repo, leaving_facts(net_centavos=net))
+
+    response = client.delete(LEAVE_URL)
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "BALANCE_NOT_ZERO"
+    assert "Settle up" in error["message"]
+
+
+def test_me_is_not_read_as_a_user_id(client, repo):
+    run_leave_check_on(repo, leaving_facts())
+
+    assert client.delete(LEAVE_URL).status_code != 422

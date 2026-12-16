@@ -3,7 +3,13 @@
 from uuid import UUID
 
 from dto.auth_dto import CurrentUser
-from dto.members_dto import AddMemberRequest, AddMemberResult, RemoveMemberResult
+from dto.members_dto import (
+    AddMemberRequest,
+    AddMemberResult,
+    LeaveGroupResponse,
+    LeaveGroupResult,
+    RemoveMemberResult,
+)
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
 from handler import groups_handler
@@ -55,6 +61,16 @@ def _check_removal(facts: dict, actor_id: UUID, target_id: UUID) -> None:
     )
 
 
+def _check_leaving(facts: dict, user_id: UUID) -> None:
+    """Raise unless this member may leave right now."""
+    _require_member(facts)
+    if facts["created_by"] == user_id:
+        raise ApiError(
+            400, "CREATOR_CANNOT_LEAVE", "The group creator can't leave the group"
+        )
+    _require_zero_balance(facts, "Settle up before leaving the group")
+
+
 def remove_member(
     group_id: UUID, target_id: UUID, user: CurrentUser
 ) -> MutationResponse[RemoveMemberResult]:
@@ -68,3 +84,11 @@ def remove_member(
     overview = groups_handler.build_overview(group_id, user.user_id)
     message = f"{facts['target_name']} was removed from the group."
     return MutationResponse(item=RemoveMemberResult(message=message), overview=overview)
+
+
+def leave_group(group_id: UUID, user: CurrentUser) -> LeaveGroupResponse:
+    """A member leaves; blocked while they have a balance. No overview comes back."""
+    members_repository.leave_group(
+        group_id, user.user_id, lambda facts: _check_leaving(facts, user.user_id)
+    )
+    return LeaveGroupResponse(item=LeaveGroupResult(message="You left the group."))

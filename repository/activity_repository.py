@@ -50,7 +50,7 @@ visible as (
     and exists (select 1 from member)
     and (%(before_id)s::bigint is null or a.id < %(before_id)s)
     and (
-      a.action in ('member.added', 'member.removed', 'group.renamed')
+      a.action in ('member.added', 'member.removed', 'member.left', 'group.renamed')
       or exists (
         select 1 from (values (a.before), (a.after)) as snapshot(item)
         where item->>'paid_by' = %(me)s
@@ -67,7 +67,7 @@ referenced as (
   select v.actor as user_id from visible v
   union
   select v.entity_id from visible v
-  where v.action in ('member.added', 'member.removed')
+  where v.action in ('member.added', 'member.removed', 'member.left')
   union
   select (found #>> '{}')::uuid
   from visible v

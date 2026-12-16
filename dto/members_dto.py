@@ -27,3 +27,13 @@ class AddMemberResult(BaseModel):
 
 class RemoveMemberResult(BaseModel):
     message: str
+
+
+class LeaveGroupResult(BaseModel):
+    message: str
+
+
+class LeaveGroupResponse(BaseModel):
+    """No overview: the person who left no longer has access to the group."""
+
+    item: LeaveGroupResult

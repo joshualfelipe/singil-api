@@ -126,3 +126,8 @@ def remove_member(
 ) -> dict:
     """The creator removes someone (logged as member.removed)."""
     return _delete_membership(group_id, actor_id, target_id, check, "member.removed")
+
+
+def leave_group(group_id: UUID, user_id: UUID, check: Callable[[dict], None]) -> dict:
+    """A member leaves (logged as member.left); same checks and locking as removal."""
+    return _delete_membership(group_id, user_id, user_id, check, "member.left")

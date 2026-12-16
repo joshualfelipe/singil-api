@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends
 
 from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser
-from dto.members_dto import AddMemberRequest, AddMemberResult, RemoveMemberResult
+from dto.members_dto import (
+    AddMemberRequest,
+    AddMemberResult,
+    LeaveGroupResponse,
+    RemoveMemberResult,
+)
 from dto.mutation_dto import MutationResponse
 from handler import members_handler
 
@@ -22,6 +27,12 @@ def add_member(
     user: CurrentUser = Depends(get_current_user),
 ):
     return members_handler.add_member(group_id, request, user)
+
+
+# Declared before /members/{user_id} so that "me" is not read as a user id
+@router.delete("/groups/{group_id}/members/me", response_model=LeaveGroupResponse)
+def leave_group(group_id: UUID, user: CurrentUser = Depends(get_current_user)):
+    return members_handler.leave_group(group_id, user)
 
 
 @router.delete(

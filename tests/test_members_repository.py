@@ -56,3 +56,23 @@ def test_a_failed_check_stops_before_the_delete(connection):
         members_repository.remove_member(GROUP_ID, ME.user_id, uuid4(), refuse)
 
     assert [s.split()[0] for s in connection.statements] == ["select", "select"]
+
+
+def test_leaving_locks_checks_deletes_and_logs_member_left(connection, mocker):
+    log = mocker.patch("repository.members_repository.activity_repository.log_activity")
+
+    members_repository.leave_group(GROUP_ID, ME.user_id, lambda facts: None)
+
+    kinds = [s.split()[0] for s in connection.statements]
+    assert kinds == ["select", "select", "delete"]
+    args = log.call_args.args[1:]
+    assert args[:4] == (GROUP_ID, ME.user_id, "member.left", ME.user_id)
+
+
+def test_removing_logs_member_removed(connection, mocker):
+    log = mocker.patch("repository.members_repository.activity_repository.log_activity")
+
+    members_repository.remove_member(GROUP_ID, ME.user_id, BEN_ID, lambda facts: None)
+
+    assert log.call_args.args[3] == "member.removed"
+    assert log.call_args.args[4] == BEN_ID
