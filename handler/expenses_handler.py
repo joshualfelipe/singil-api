@@ -8,7 +8,13 @@ from uuid import UUID
 
 from config import settings
 from dto.auth_dto import CurrentUser
-from dto.expenses_dto import ExpenseRequest, ExpenseResponse, Participant, SplitType
+from dto.expenses_dto import (
+    ExpenseRequest,
+    ExpenseResponse,
+    ExpenseUpdateRequest,
+    Participant,
+    SplitType,
+)
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
 from handler import groups_handler
@@ -128,22 +134,21 @@ def _check_everyone_is_a_member(request: ExpenseRequest, member_ids: set[UUID]) 
         )
 
 
-def _expense_data(request: ExpenseRequest, user: CurrentUser) -> dict:
+def _expense_fields(request: ExpenseRequest, expense_date: date) -> dict:
     return {
         "description": request.description,
         "amount_centavos": request.amount_centavos,
         "paid_by": request.paid_by,
-        "expense_date": request.expense_date or _today(),
+        "expense_date": expense_date,
         "split_type": request.split_type,
         "note": request.note,
-        "created_by": user.user_id,
     }
 
 
 def create_expense(
     group_id: UUID, request: ExpenseRequest, user: CurrentUser
 ) -> MutationResponse[ExpenseResponse]:
-    """Check members, convert the split, store it; return the item and the fresh overview. TODO: log activity."""
+    """Check members, convert the split, store and log it; return the item and the fresh overview."""
     member_ids = groups_handler.get_member_ids(group_id, user.user_id)
     _check_everyone_is_a_member(request, member_ids)
     shares = convert_split(
@@ -152,8 +157,9 @@ def create_expense(
         request.participants,
         request.paid_by,
     )
+    data = _expense_fields(request, request.expense_date or _today())
     expense = expenses_repository.insert_expense(
-        group_id, _expense_data(request, user), shares
+        group_id, {**data, "created_by": user.user_id}, shares
     )
     overview = groups_handler.build_overview(group_id, user.user_id)
     return MutationResponse(item=ExpenseResponse(**expense), overview=overview)
@@ -182,9 +188,35 @@ def get_expense(expense_id: UUID, user: CurrentUser) -> ExpenseResponse:
     return ExpenseResponse(**_load_live_expense(expense_id, user.user_id))
 
 
-def update_expense(expense_id: UUID, request, user):
-    """Check expected_updated_at (409 CONFLICT), replace, log before/after."""
-    raise NotImplementedError  # TODO
+def _stale_edit() -> ApiError:
+    return ApiError(
+        409, "CONFLICT", "Someone just changed this. Reload to see the latest"
+    )
+
+
+def update_expense(
+    expense_id: UUID, request: ExpenseUpdateRequest, user: CurrentUser
+) -> MutationResponse[ExpenseResponse]:
+    """Replace the expense if the editor saw its latest version (else 409 CONFLICT)."""
+    expense = _load_live_expense(expense_id, user.user_id)
+    if request.expected_updated_at != expense["updated_at"]:
+        raise _stale_edit()
+    member_ids = groups_handler.get_member_ids(expense["group_id"], user.user_id)
+    _check_everyone_is_a_member(request, member_ids)
+    shares = convert_split(
+        request.split_type,
+        request.amount_centavos,
+        request.participants,
+        request.paid_by,
+    )
+    data = _expense_fields(request, request.expense_date or expense["expense_date"])
+    updated = expenses_repository.update_expense(
+        expense_id, request.expected_updated_at, data, shares, user.user_id, expense
+    )
+    if updated is None:
+        raise _stale_edit()
+    overview = groups_handler.build_overview(expense["group_id"], user.user_id)
+    return MutationResponse(item=ExpenseResponse(**updated), overview=overview)
 
 
 def delete_expense(expense_id: UUID, user):

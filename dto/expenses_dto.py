@@ -5,7 +5,13 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 SplitType = Literal["equal", "exact", "percent", "shares"]
 
@@ -82,4 +88,10 @@ class ExpenseResponse(BaseModel):
     splits: list[SplitResponse]
 
 
-# TODO: PATCH adds expected_updated_at
+class ExpenseUpdateRequest(ExpenseRequest):
+    """Edit an expense. expected_updated_at is the updated_at the editor last saw (409 if stale).
+
+    A missing expense_date keeps the date it already has.
+    """
+
+    expected_updated_at: AwareDatetime

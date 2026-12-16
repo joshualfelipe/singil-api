@@ -271,3 +271,168 @@ def test_get_expense_requires_a_token():
     response = TestClient(app).get(f"/api/v1/expenses/{EXPENSE_ID}")
 
     assert response.status_code == 401
+
+
+SEEN = "2026-12-16T00:00:00+00:00"  # the updated_at stored_expense() has
+EDIT_URL = f"/api/v1/expenses/{EXPENSE_ID}"
+
+
+def edit_body(**overrides) -> dict:
+    return expense_body(**({"expected_updated_at": SEEN} | overrides))
+
+
+@pytest.fixture
+def editable(expenses_repo, groups_repo):
+    """An expense the caller can edit; the repository applies the edit."""
+    expenses_repo.get_expense.return_value = loaded_expense()
+    expenses_repo.update_expense.side_effect = (
+        lambda expense_id, seen, data, shares, actor, before: stored_expense(shares)
+    )
+    return expenses_repo
+
+
+def test_edit_expense_replaces_it_and_returns_item_and_overview(client, editable):
+    response = client.patch(EDIT_URL, json=edit_body(amount_centavos=20_000))
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["item"]["description"] == "Dinner"
+    assert body["overview"]["group"]["name"] == "Trip"
+    expense_id, seen, data, shares, actor, before = (
+        editable.update_expense.call_args.args
+    )
+    assert expense_id == EXPENSE_ID
+    assert seen == datetime(2026, 12, 16, tzinfo=timezone.utc)
+    assert data["amount_centavos"] == 20_000
+    assert shares == {ME.user_id: 10_000, BEN_ID: 10_000}
+    assert actor == ME.user_id
+    assert before["id"] == EXPENSE_ID
+
+
+def test_edit_keeps_the_existing_date_when_none_is_sent(client, editable):
+    body = edit_body()
+    del body["expense_date"]
+
+    client.patch(EDIT_URL, json=body)
+
+    assert editable.update_expense.call_args.args[2]["expense_date"] == date(
+        2026, 12, 16
+    )
+
+
+def test_edit_is_409_when_the_editor_saw_an_older_version(client, editable):
+    stale = "2026-12-15T00:00:00+00:00"
+
+    response = client.patch(EDIT_URL, json=edit_body(expected_updated_at=stale))
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "CONFLICT"
+    editable.update_expense.assert_not_called()
+
+
+def test_edit_is_409_when_someone_saves_first(client, editable):
+    editable.update_expense.side_effect = None
+    editable.update_expense.return_value = None
+
+    response = client.patch(EDIT_URL, json=edit_body())
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "CONFLICT"
+
+
+def test_edit_needs_an_aware_expected_updated_at(client, editable):
+    response = client.patch(
+        EDIT_URL, json=edit_body(expected_updated_at="2026-12-16T00:00:00")
+    )
+
+    assert response.status_code == 422
+
+
+def test_edit_is_403_when_the_caller_is_not_involved(client, editable):
+    editable.get_expense.return_value = loaded_expense(involved=False)
+
+    response = client.patch(EDIT_URL, json=edit_body())
+
+    assert response.status_code == 403
+    editable.update_expense.assert_not_called()
+
+
+def test_edit_is_404_for_a_deleted_expense(client, editable):
+    deleted_at = datetime(2026, 12, 17, tzinfo=timezone.utc)
+    editable.get_expense.return_value = loaded_expense(deleted_at=deleted_at)
+
+    response = client.patch(EDIT_URL, json=edit_body())
+
+    assert response.status_code == 404
+
+
+def test_edit_rejects_people_outside_the_group(client, editable):
+    stranger = {"user_id": str(uuid4())}
+
+    response = client.patch(
+        EDIT_URL, json=edit_body(participants=[{"user_id": str(ME.user_id)}, stranger])
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "MEMBER_NOT_IN_GROUP"
+
+
+def test_edit_rejects_a_split_that_does_not_add_up(client, editable):
+    participants = [
+        {"user_id": str(ME.user_id), "value": 1},
+        {"user_id": str(BEN_ID), "value": 1},
+    ]
+
+    response = client.patch(
+        EDIT_URL, json=edit_body(split_type="exact", participants=participants)
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "SPLIT_SUM_MISMATCH"
+    editable.update_expense.assert_not_called()
+
+
+def fake_connection(mocker, fetchone):
+    conn = mocker.MagicMock()
+    conn.execute.return_value.fetchone.return_value = fetchone
+    borrow = mocker.patch("repository.expenses_repository.db_service.get_connection")
+    borrow.return_value.__enter__.return_value = conn
+    return conn
+
+
+def test_update_expense_logs_before_and_after(mocker):
+    from repository import expenses_repository
+
+    fake_connection(mocker, {"id": EXPENSE_ID, "group_id": GROUP_ID})
+    log = mocker.patch(
+        "repository.expenses_repository.activity_repository.log_activity"
+    )
+    before = loaded_expense()
+    seen = datetime(2026, 12, 16, tzinfo=timezone.utc)
+
+    updated = expenses_repository.update_expense(
+        EXPENSE_ID, seen, {}, {ME.user_id: 100}, ME.user_id, before
+    )
+
+    assert updated["splits"] == [{"user_id": ME.user_id, "share_centavos": 100}]
+    args = log.call_args.args[1:]
+    assert args[:4] == (GROUP_ID, ME.user_id, "expense.updated", EXPENSE_ID)
+    assert "involved" not in args[4] and args[4]["description"] == "Dinner"
+    assert args[5] == updated
+
+
+def test_update_expense_changes_nothing_when_it_is_stale(mocker):
+    from repository import expenses_repository
+
+    conn = fake_connection(mocker, None)
+    log = mocker.patch(
+        "repository.expenses_repository.activity_repository.log_activity"
+    )
+
+    result = expenses_repository.update_expense(
+        EXPENSE_ID, datetime.now(timezone.utc), {}, {}, ME.user_id, loaded_expense()
+    )
+
+    assert result is None
+    conn.execute.assert_called_once()  # only the conditional update ran
+    log.assert_not_called()

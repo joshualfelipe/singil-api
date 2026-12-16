@@ -1,5 +1,6 @@
 """Data access for expenses and expense_splits (spec 5, 6)."""
 
+from datetime import datetime
 from uuid import UUID
 
 from repository import activity_repository
@@ -49,9 +50,57 @@ def insert_expense(group_id: UUID, data: dict, shares: dict[UUID, int]) -> dict:
     return created
 
 
-def update_expense(expense_id: UUID, data: dict, shares: dict[UUID, int]) -> dict:
-    """Replace expense and splits in one transaction."""
-    raise NotImplementedError  # TODO
+UPDATE_EXPENSE_SQL = f"""
+update expenses set description = %(description)s,
+  amount_centavos = %(amount_centavos)s, paid_by = %(paid_by)s,
+  expense_date = %(expense_date)s, split_type = %(split_type)s,
+  note = %(note)s, updated_at = now()
+where id = %(expense_id)s and updated_at = %(expected_updated_at)s
+  and deleted_at is null
+returning {EXPENSE_COLUMNS}
+"""
+
+
+def _snapshot(expense: dict) -> dict:
+    """An expense as stored in the activity log (without the visibility flag)."""
+    return {key: value for key, value in expense.items() if key != "involved"}
+
+
+def update_expense(
+    expense_id: UUID,
+    expected_updated_at: datetime,
+    data: dict,
+    shares: dict[UUID, int],
+    actor_id: UUID,
+    before: dict,
+) -> dict | None:
+    """Replace the expense and its splits and log it in one transaction.
+
+    Returns None, changing nothing, if updated_at is no longer expected_updated_at
+    (someone edited or deleted it first).
+    """
+    params = {
+        **data,
+        "expense_id": expense_id,
+        "expected_updated_at": expected_updated_at,
+    }
+    with db_service.get_connection() as conn:
+        expense = conn.execute(UPDATE_EXPENSE_SQL, params).fetchone()
+        if expense is None:
+            return None
+        conn.execute("delete from expense_splits where expense_id = %s", (expense_id,))
+        _write_splits(conn, expense_id, shares)
+        updated = {**expense, "splits": _split_rows(shares)}
+        activity_repository.log_activity(
+            conn,
+            expense["group_id"],
+            actor_id,
+            "expense.updated",
+            expense_id,
+            _snapshot(before),
+            updated,
+        )
+    return updated
 
 
 # `involved` is the visibility rule (D12): I paid or I have a split row
