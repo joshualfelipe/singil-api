@@ -95,9 +95,22 @@ def get_names(user_ids: list[UUID]) -> list[dict]:
 
 
 def update_name(user_id: UUID, name: str) -> dict | None:
-    """Set the display name; one statement. None if the profile is missing."""
+    """Set the display name; one statement. None if the profile is missing.
+
+    Bumps the version of the user's groups too, so their overview ETag changes and
+    other members' screens pick up the new name instead of getting a 304.
+    """
     with db_service.get_connection() as conn:
         return conn.execute(
-            f"update profiles set name = %s where id = %s returning {PROFILE_COLUMNS}",
-            (name, user_id),
+            f"""
+            with renamed as (
+              update profiles set name = %(name)s where id = %(user_id)s
+              returning {PROFILE_COLUMNS}
+            ), bumped as (
+              update groups set version = version + 1
+              where id in (select group_id from group_members where user_id = %(user_id)s)
+            )
+            select * from renamed
+            """,
+            {"name": name, "user_id": user_id},
         ).fetchone()
