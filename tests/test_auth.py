@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
@@ -10,8 +11,10 @@ from config import settings
 from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser
 from error_handlers import register_error_handlers
+from handler import auth_handler
 
-SECRET = "test-secret-with-at-least-32-characters!"
+PRIVATE_KEY = ec.generate_private_key(ec.SECP256R1())
+OTHER_KEY = ec.generate_private_key(ec.SECP256R1())
 USER_ID = str(uuid4())
 
 app = FastAPI()
@@ -26,12 +29,20 @@ def protected(user: CurrentUser = Depends(get_current_user)):
 client = TestClient(app, raise_server_exceptions=False)
 
 
+class FakeJwksClient:
+    """Stands in for Supabase's JWKS endpoint; always serves PRIVATE_KEY's public key."""
+
+    def get_signing_key_from_jwt(self, token):
+        return type("SigningKey", (), {"key": PRIVATE_KEY.public_key()})()
+
+
 @pytest.fixture(autouse=True)
-def jwt_secret(monkeypatch):
-    monkeypatch.setattr(settings, "SUPABASE_JWT_SECRET", SECRET)
+def supabase_jwks(monkeypatch):
+    monkeypatch.setattr(settings, "SUPABASE_URL", "https://test.supabase.co")
+    monkeypatch.setattr(auth_handler, "_jwks_client", lambda url: FakeJwksClient())
 
 
-def make_token(secret=SECRET, **overrides) -> str:
+def make_token(key=PRIVATE_KEY, **overrides) -> str:
     claims = {
         "sub": USER_ID,
         "email": "ana@example.com",
@@ -40,7 +51,7 @@ def make_token(secret=SECRET, **overrides) -> str:
         "user_metadata": {"full_name": "Ana Cruz"},
     }
     claims.update(overrides)
-    return jwt.encode(claims, secret, algorithm="HS256")
+    return jwt.encode(claims, key, algorithm="ES256")
 
 
 def get_protected(token: str | None):
@@ -73,8 +84,18 @@ def test_expired_token_is_401():
     assert response.json()["error"]["message"] == "Token has expired."
 
 
-def test_token_signed_with_another_secret_is_401():
-    assert get_protected(make_token(secret="x" * 40)).status_code == 401
+def test_token_signed_with_another_key_is_401():
+    assert get_protected(make_token(key=OTHER_KEY)).status_code == 401
+
+
+def test_hs256_token_is_rejected():
+    token = jwt.encode(
+        {"sub": USER_ID, "aud": "authenticated", "exp": int(time.time()) + 3600},
+        "x" * 40,
+        algorithm="HS256",
+    )
+
+    assert get_protected(token).status_code == 401
 
 
 def test_wrong_audience_is_401():
@@ -85,11 +106,23 @@ def test_token_without_email_is_401():
     assert get_protected(make_token(email=None)).status_code == 401
 
 
-def test_empty_secret_is_500_not_accepted(monkeypatch):
+def test_missing_supabase_url_is_500_not_accepted(monkeypatch):
     token = make_token()
-    monkeypatch.setattr(settings, "SUPABASE_JWT_SECRET", "")
+    monkeypatch.setattr(settings, "SUPABASE_URL", "")
 
     response = get_protected(token)
 
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "AUTH_NOT_CONFIGURED"
+
+
+def test_unreachable_jwks_is_503(monkeypatch):
+    def unreachable(url):
+        raise jwt.PyJWKClientConnectionError("down")
+
+    monkeypatch.setattr(auth_handler, "_jwks_client", unreachable)
+
+    response = get_protected(make_token())
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "AUTH_UNAVAILABLE"

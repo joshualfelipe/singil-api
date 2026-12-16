@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     CORS_ORIGINS: str = ""
     APP_TIMEZONE: str = "Asia/Manila"
-    SUPABASE_JWT_SECRET: str = ""
+    SUPABASE_URL: str = ""
     DATABASE_URL: str = ""
 
     # Real values live in .env.<ENV>; other variables in the file are ignored

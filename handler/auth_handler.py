@@ -1,5 +1,7 @@
 """Auth business logic (spec 8, 11e)."""
 
+from functools import lru_cache
+
 import jwt
 from fastapi import HTTPException, status
 from pydantic import ValidationError
@@ -10,7 +12,7 @@ from error_handlers import ApiError
 from dto.groups_dto import GroupSummary
 from repository import groups_repository, profiles_repository
 
-TOKEN_ALGORITHM = "HS256"
+TOKEN_ALGORITHMS = ["ES256", "RS256"]
 TOKEN_AUDIENCE = "authenticated"
 
 
@@ -22,22 +24,37 @@ def _unauthorized(message: str) -> HTTPException:
     )
 
 
+def _not_configured() -> ApiError:
+    return ApiError(500, "AUTH_NOT_CONFIGURED", "Authentication is not configured.")
+
+
+@lru_cache
+def _jwks_client(jwks_url: str) -> jwt.PyJWKClient:
+    return jwt.PyJWKClient(jwks_url)
+
+
+def _signing_key(token: str):
+    """The public key Supabase signed this token with, fetched from its JWKS."""
+    if not settings.SUPABASE_URL:
+        raise _not_configured()
+    jwks_url = f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/.well-known/jwks.json"
+    return _jwks_client(jwks_url).get_signing_key_from_jwt(token).key
+
+
 def _decode_claims(token: str) -> dict:
-    secret = settings.SUPABASE_JWT_SECRET
-    if not secret:
-        # Never verify against an empty key: anyone could sign such a token
-        raise ApiError(500, "AUTH_NOT_CONFIGURED", "Authentication is not configured.")
     try:
         return jwt.decode(
             token,
-            secret,
-            algorithms=[TOKEN_ALGORITHM],
+            _signing_key(token),
+            algorithms=TOKEN_ALGORITHMS,
             audience=TOKEN_AUDIENCE,
             options={"require": ["exp", "sub"]},
         )
     except jwt.ExpiredSignatureError:
         raise _unauthorized("Token has expired.")
-    except jwt.InvalidTokenError:
+    except jwt.PyJWKClientConnectionError:
+        raise ApiError(503, "AUTH_UNAVAILABLE", "Could not reach the auth service.")
+    except jwt.PyJWTError:
         raise _unauthorized("Invalid token.")
 
 
