@@ -42,7 +42,7 @@ class GroupDetails(BaseModel):
 
 
 class GroupResponse(GroupDetails):
-    """TODO: POST /groups should return the group overview."""
+    """The group and its members; POST /groups returns it as the mutation item."""
 
     members: list[MemberResponse]
 

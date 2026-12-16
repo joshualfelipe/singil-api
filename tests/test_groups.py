@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser, ProfileResponse
 from main import app
+from tests.factories import overview_row
 
 USER = CurrentUser(
     user_id=uuid4(), email="ana@example.com", name="Ana Cruz", avatar_url=None
@@ -44,6 +45,10 @@ def repo(mocker):
         "handler.groups_handler.auth_handler.get_or_create_profile",
         return_value=PROFILE,
     )
+    mocker.patch(
+        "handler.groups_handler.balances_repository.get_group_overview",
+        return_value=overview_row(),
+    )
     return mocker.patch("handler.groups_handler.groups_repository")
 
 
@@ -53,10 +58,10 @@ def test_create_group_returns_group_with_creator_as_member(client, repo):
     response = client.post("/api/v1/groups", json={"name": "Trip"})
 
     assert response.status_code == 201
-    body = response.json()
-    assert body["name"] == "Trip"
-    assert body["created_by"] == str(USER.user_id)
-    assert [m["user_id"] for m in body["members"]] == [str(USER.user_id)]
+    item = response.json()["item"]
+    assert item["name"] == "Trip"
+    assert item["created_by"] == str(USER.user_id)
+    assert [m["user_id"] for m in item["members"]] == [str(USER.user_id)]
     repo.create_group.assert_called_once_with("Trip", USER.user_id)
 
 
@@ -66,6 +71,14 @@ def test_create_group_trims_the_name(client, repo):
     client.post("/api/v1/groups", json={"name": "  Trip  "})
 
     repo.create_group.assert_called_once_with("Trip", USER.user_id)
+
+
+def test_create_group_also_returns_the_fresh_overview(client, repo):
+    repo.create_group.return_value = group_row("Trip")
+
+    response = client.post("/api/v1/groups", json={"name": "Trip"})
+
+    assert response.json()["overview"]["group"]["name"] == "Trip"
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 81])

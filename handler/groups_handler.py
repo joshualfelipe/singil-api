@@ -11,6 +11,7 @@ from dto.groups_dto import (
     GroupResponse,
     MemberResponse,
 )
+from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
 from handler import auth_handler
 from repository import balances_repository, groups_repository
@@ -22,12 +23,17 @@ def _member_from_profile(profile: ProfileResponse) -> MemberResponse:
     )
 
 
-def create_group(request: CreateGroupRequest, user: CurrentUser) -> GroupResponse:
-    """Create the group with the caller as its first member."""
+def create_group(
+    request: CreateGroupRequest, user: CurrentUser
+) -> MutationResponse[GroupResponse]:
+    """Create the group with the caller as its first member; return it and its overview."""
     # The group's created_by points at profiles, so make sure the caller has one
     profile = auth_handler.get_or_create_profile(user)
     group = groups_repository.create_group(request.name, profile.id)
-    return GroupResponse(**group, members=[_member_from_profile(profile)])
+    item = GroupResponse(**group, members=[_member_from_profile(profile)])
+    return MutationResponse(
+        item=item, overview=build_overview(group["id"], user.user_id)
+    )
 
 
 def rename_group(group_id: UUID, request, user):

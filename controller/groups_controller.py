@@ -7,13 +7,16 @@ from fastapi import APIRouter, Depends, status
 from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser
 from dto.groups_dto import CreateGroupRequest, GroupOverviewResponse, GroupResponse
+from dto.mutation_dto import MutationResponse
 from handler import groups_handler
 
 router = APIRouter(tags=["Groups"])
 
 
 @router.post(
-    "/groups", response_model=GroupResponse, status_code=status.HTTP_201_CREATED
+    "/groups",
+    response_model=MutationResponse[GroupResponse],
+    status_code=status.HTTP_201_CREATED,
 )
 def create_group(
     request: CreateGroupRequest, user: CurrentUser = Depends(get_current_user)
