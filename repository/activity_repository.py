@@ -33,7 +33,7 @@ def log_activity(
     )
 
 
-ACTIVITY_PAGE_SIZE = 20
+ACTIVITY_PAGE_SIZE = 10
 
 # An entry is visible to me if it is about a group-wide event, or if I paid for or
 # took part in the expense (or sent or received the settlement) before or after the

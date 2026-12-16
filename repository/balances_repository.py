@@ -16,7 +16,7 @@ def get_group_overview(group_id: UUID, user_id: UUID) -> dict:
     return row["overview"]
 
 
-HISTORY_PAGE_SIZE = 20
+HISTORY_PAGE_SIZE = 10
 
 # The page, plus the profiles of people in its items who have left the group, so the
 # screen can still name them. Still one statement, so one round trip.

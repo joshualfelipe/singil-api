@@ -85,7 +85,7 @@ def test_the_cursor_is_sent_back_as_the_last_seen_id(client, repo):
 
     client.get(URL, params={"cursor": next_cursor})
 
-    assert repo.list_activity.call_args.args[2] == 981
+    assert repo.list_activity.call_args.args[2] == 1001 - ACTIVITY_PAGE_SIZE
 
 
 def test_non_members_are_forbidden(client, repo):
