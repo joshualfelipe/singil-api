@@ -2,10 +2,24 @@
 
 from uuid import UUID
 
+from service import db_service
+
+GROUP_COLUMNS = "id, name, created_by, version, created_at"
+
 
 def create_group(name: str, user_id: UUID) -> dict:
     """Insert the group and its creator as a member in one transaction."""
-    raise NotImplementedError  # TODO
+    with db_service.get_connection() as conn:
+        group = conn.execute(
+            f"insert into groups (name, created_by) values (%s, %s) "
+            f"returning {GROUP_COLUMNS}",
+            (name, user_id),
+        ).fetchone()
+        conn.execute(
+            "insert into group_members (group_id, user_id) values (%s, %s)",
+            (group["id"], user_id),
+        )
+    return group
 
 
 def rename_group(group_id: UUID, name: str) -> dict:
