@@ -29,6 +29,8 @@ app = FastAPI(
     **(DOCS_OFF if settings.ENV == "production" else {}),
 )
 
+# Added first so it sits inside CORS: a 429 still carries the CORS headers
+register_security(app)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -38,6 +40,5 @@ app.add_middleware(
     expose_headers=["ETag"],
 )
 
-register_security(app)
 register_error_handlers(app)
 register_routers(app)
