@@ -8,7 +8,13 @@ from fastapi.responses import JSONResponse
 
 from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser
-from dto.groups_dto import CreateGroupRequest, GroupOverviewResponse, GroupResponse
+from dto.groups_dto import (
+    CreateGroupRequest,
+    GroupDetails,
+    GroupOverviewResponse,
+    GroupResponse,
+    RenameGroupRequest,
+)
 from dto.mutation_dto import MutationResponse
 from handler import groups_handler
 
@@ -41,4 +47,10 @@ def group_overview(
     return JSONResponse(jsonable_encoder(overview), headers=headers)
 
 
-# TODO: PATCH /groups/{id}
+@router.patch("/groups/{group_id}", response_model=MutationResponse[GroupDetails])
+def rename_group(
+    group_id: UUID,
+    request: RenameGroupRequest,
+    user: CurrentUser = Depends(get_current_user),
+):
+    return groups_handler.rename_group(group_id, request, user)

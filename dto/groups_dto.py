@@ -18,6 +18,10 @@ class CreateGroupRequest(BaseModel):
     name: GroupName
 
 
+class RenameGroupRequest(BaseModel):
+    name: GroupName
+
+
 class MemberResponse(BaseModel):
     user_id: UUID
     name: str
@@ -58,6 +62,3 @@ class GroupOverviewResponse(BaseModel):
     history: list[HistoryItem]
     settled_count: int
     next_cursor: str | None
-
-
-# TODO: RenameGroupRequest

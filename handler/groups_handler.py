@@ -7,9 +7,11 @@ from uuid import UUID
 from dto.auth_dto import CurrentUser, ProfileResponse
 from dto.groups_dto import (
     CreateGroupRequest,
+    GroupDetails,
     GroupOverviewResponse,
     GroupResponse,
     MemberResponse,
+    RenameGroupRequest,
 )
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
@@ -36,9 +38,16 @@ def create_group(
     )
 
 
-def rename_group(group_id: UUID, request, user):
-    """Rename; log group.renamed activity."""
-    raise NotImplementedError  # TODO
+def rename_group(
+    group_id: UUID, request: RenameGroupRequest, user: CurrentUser
+) -> MutationResponse[GroupDetails]:
+    """Any member can rename; returns the group and the fresh overview."""
+    group = groups_repository.rename_group(group_id, request.name, user.user_id)
+    if group is None:
+        raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+    return MutationResponse(
+        item=GroupDetails(**group), overview=build_overview(group_id, user.user_id)
+    )
 
 
 def assert_member(group_id: UUID, user_id: UUID) -> None:

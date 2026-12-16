@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from repository import activity_repository
 from service import db_service
 
 GROUP_COLUMNS = "id, name, created_by, version, created_at"
@@ -24,9 +25,36 @@ def create_group(name: str, user_id: UUID) -> dict:
         ).fetchone()
 
 
-def rename_group(group_id: UUID, name: str) -> dict:
-    """Update the group name."""
-    raise NotImplementedError  # TODO
+# One statement: checks the caller is a member, renames, bumps the version (the
+# ETag) and returns the old name for the activity log.
+RENAME_GROUP_SQL = f"""
+with old as (select name from groups where id = %(group_id)s)
+update groups set name = %(name)s, version = version + 1
+where id = %(group_id)s
+  and exists (select 1 from group_members
+              where group_id = %(group_id)s and user_id = %(actor_id)s)
+returning {GROUP_COLUMNS}, (select name from old) as old_name
+"""
+
+
+def rename_group(group_id: UUID, name: str, actor_id: UUID) -> dict | None:
+    """Rename and log group.renamed; None if the actor is not a member."""
+    params = {"group_id": group_id, "name": name, "actor_id": actor_id}
+    with db_service.get_connection() as conn:
+        group = conn.execute(RENAME_GROUP_SQL, params).fetchone()
+        if group is None:
+            return None
+        old_name = group.pop("old_name")
+        activity_repository.log_activity(
+            conn,
+            group_id,
+            actor_id,
+            "group.renamed",
+            group_id,
+            {"name": old_name},
+            {"name": name},
+        )
+    return group
 
 
 def get_member_ids(group_id: UUID) -> set[UUID]:

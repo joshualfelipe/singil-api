@@ -94,3 +94,69 @@ def test_create_group_requires_a_token():
     response = TestClient(app).post("/api/v1/groups", json={"name": "Trip"})
 
     assert response.status_code == 401
+
+
+def renamed_group(name="Barkada") -> dict:
+    return group_row(name)
+
+
+def test_rename_group_returns_the_group_and_the_fresh_overview(client, repo):
+    repo.rename_group.return_value = renamed_group("Barkada")
+    group_id = uuid4()
+
+    response = client.patch(f"/api/v1/groups/{group_id}", json={"name": "  Barkada  "})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["item"]["name"] == "Barkada"
+    assert body["overview"]["group"]["name"] == "Trip"
+    repo.rename_group.assert_called_once_with(group_id, "Barkada", USER.user_id)
+
+
+def test_rename_group_is_forbidden_for_non_members(client, repo):
+    repo.rename_group.return_value = None
+
+    response = client.patch(f"/api/v1/groups/{uuid4()}", json={"name": "Barkada"})
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "NOT_A_MEMBER"
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 81])
+def test_rename_group_rejects_bad_names(client, repo, name):
+    response = client.patch(f"/api/v1/groups/{uuid4()}", json={"name": name})
+
+    assert response.status_code == 422
+    repo.rename_group.assert_not_called()
+
+
+def test_rename_group_logs_the_old_and_new_name(mocker):
+    from repository import groups_repository
+
+    conn = mocker.MagicMock()
+    conn.execute.return_value.fetchone.return_value = {
+        **group_row(),
+        "old_name": "Trip",
+    }
+    borrow = mocker.patch("repository.groups_repository.db_service.get_connection")
+    borrow.return_value.__enter__.return_value = conn
+    log = mocker.patch("repository.groups_repository.activity_repository.log_activity")
+    group_id = uuid4()
+
+    group = groups_repository.rename_group(group_id, "Barkada", USER.user_id)
+
+    assert "old_name" not in group
+    assert log.call_args.args[1:] == (
+        group_id,
+        USER.user_id,
+        "group.renamed",
+        group_id,
+        {"name": "Trip"},
+        {"name": "Barkada"},
+    )
+
+
+def test_rename_group_requires_a_token():
+    response = TestClient(app).patch(f"/api/v1/groups/{uuid4()}", json={"name": "A"})
+
+    assert response.status_code == 401
