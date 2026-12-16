@@ -47,5 +47,11 @@ def get_version(group_id: UUID) -> int:
 
 
 def is_member(group_id: UUID, user_id: UUID) -> bool:
-    """Membership check for require_member."""
-    raise NotImplementedError  # TODO
+    """Whether the user belongs to the group."""
+    with db_service.get_connection() as conn:
+        row = conn.execute(
+            "select exists (select 1 from group_members "
+            "where group_id = %s and user_id = %s) as is_member",
+            (group_id, user_id),
+        ).fetchone()
+    return row["is_member"]

@@ -1,11 +1,19 @@
 """Group business logic (spec 7.1, 7.2, D21)."""
 
+import base64
+import json
 from uuid import UUID
 
 from dto.auth_dto import CurrentUser, ProfileResponse
-from dto.groups_dto import CreateGroupRequest, GroupResponse, MemberResponse
+from dto.groups_dto import (
+    CreateGroupRequest,
+    GroupOverviewResponse,
+    GroupResponse,
+    MemberResponse,
+)
+from error_handlers import ApiError
 from handler import auth_handler
-from repository import groups_repository
+from repository import balances_repository, groups_repository
 
 
 def _member_from_profile(profile: ProfileResponse) -> MemberResponse:
@@ -27,6 +35,27 @@ def rename_group(group_id: UUID, request, user):
     raise NotImplementedError  # TODO
 
 
-def get_overview(group_id: UUID, user, if_none_match: str | None):
-    """Overview with ETag and 304 support."""
-    raise NotImplementedError  # TODO
+def assert_member(group_id: UUID, user_id: UUID) -> None:
+    """403 unless the user belongs to the group (also for groups that do not exist)."""
+    if not groups_repository.is_member(group_id, user_id):
+        raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+
+
+def _encode_cursor(cursor: dict | None) -> str | None:
+    """An opaque string for the keyset of the last history row shown."""
+    if cursor is None:
+        return None
+    return base64.urlsafe_b64encode(json.dumps(cursor).encode()).decode()
+
+
+def build_overview(group_id: UUID, user_id: UUID) -> GroupOverviewResponse:
+    """The group screen for a member, computed by get_group_overview."""
+    row = balances_repository.get_group_overview(group_id, user_id)
+    row["next_cursor"] = _encode_cursor(row["next_cursor"])
+    return GroupOverviewResponse.model_validate(row)
+
+
+def get_overview(group_id: UUID, user: CurrentUser) -> GroupOverviewResponse:
+    """The overview. TODO: ETag and 304."""
+    assert_member(group_id, user.user_id)
+    return build_overview(group_id, user.user_id)

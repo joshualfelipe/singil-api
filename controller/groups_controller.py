@@ -1,10 +1,12 @@
 """Group routes (spec 7)."""
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, status
 
 from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser
-from dto.groups_dto import CreateGroupRequest, GroupResponse
+from dto.groups_dto import CreateGroupRequest, GroupOverviewResponse, GroupResponse
 from handler import groups_handler
 
 router = APIRouter(tags=["Groups"])
@@ -19,5 +21,9 @@ def create_group(
     return groups_handler.create_group(request, user)
 
 
-# TODO: GET /groups/{id}/overview (ETag)
+@router.get("/groups/{group_id}/overview", response_model=GroupOverviewResponse)
+def group_overview(group_id: UUID, user: CurrentUser = Depends(get_current_user)):
+    return groups_handler.get_overview(group_id, user)
+
+
 # TODO: PATCH /groups/{id}

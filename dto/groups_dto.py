@@ -6,6 +6,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, StringConstraints
 
+from dto.balances_dto import PairwiseBalance, SuggestedPayment
+from dto.expenses_dto import HistoryItem
+
 GroupName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
 ]
@@ -30,15 +33,31 @@ class GroupSummary(BaseModel):
     my_net_centavos: int = 0
 
 
-class GroupResponse(BaseModel):
-    """TODO: POST /groups should return the group overview once it exists."""
-
+class GroupDetails(BaseModel):
     id: UUID
     name: str
     created_by: UUID
     version: int
     created_at: datetime
+
+
+class GroupResponse(GroupDetails):
+    """TODO: POST /groups should return the group overview."""
+
     members: list[MemberResponse]
 
 
-# TODO: RenameGroupRequest, GroupOverviewResponse
+class GroupOverviewResponse(BaseModel):
+    """Everything the group screen shows, from one request (spec 7.1)."""
+
+    group: GroupDetails
+    members: list[MemberResponse]
+    my_net_centavos: int
+    my_balances: list[PairwiseBalance]
+    suggested_payments: list[SuggestedPayment]
+    history: list[HistoryItem]
+    settled_count: int
+    next_cursor: str | None
+
+
+# TODO: RenameGroupRequest
