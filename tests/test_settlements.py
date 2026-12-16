@@ -176,3 +176,75 @@ def test_undo_of_a_missing_or_already_undone_payment_is_404(client, repo, row):
 
     assert response.status_code == 404
     repo.soft_delete.assert_not_called()
+
+
+def settle_all_body(**overrides) -> dict:
+    payload = {
+        "with_user": str(BEN_ID),
+        "settle_all": True,
+        "expected_amount_centavos": 5_000,
+    }
+    return payload | overrides
+
+
+def test_settle_all_settles_the_balance_the_client_expects(client, groups_repo, repo):
+    repo.settle_all.return_value = stored_settlement()
+
+    response = client.post(URL, json=settle_all_body())
+
+    assert response.status_code == 201
+    assert response.json()["item"]["amount_centavos"] == 5_000
+    group_id, me, other, expected, settled_on = repo.settle_all.call_args.args
+    assert (group_id, me, other, expected) == (GROUP_ID, ME.user_id, BEN_ID, 5_000)
+    assert isinstance(settled_on, date)
+    repo.insert_settlement.assert_not_called()
+
+
+def test_settle_all_is_409_when_the_balance_changed(client, groups_repo, repo):
+    repo.settle_all.return_value = None
+    repo.get_pairwise_balance.return_value = 7_500
+
+    response = client.post(URL, json=settle_all_body())
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "BALANCE_CHANGED"
+
+
+def test_settle_all_is_422_when_there_is_nothing_to_settle(client, groups_repo, repo):
+    repo.settle_all.return_value = None
+    repo.get_pairwise_balance.return_value = 0
+
+    response = client.post(URL, json=settle_all_body(expected_amount_centavos=0))
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "NOTHING_TO_SETTLE"
+
+
+def test_settle_all_with_yourself_is_400(client, groups_repo, repo):
+    response = client.post(URL, json=settle_all_body(with_user=str(ME.user_id)))
+
+    assert response.status_code == 400
+    repo.settle_all.assert_not_called()
+
+
+def test_settle_all_with_someone_outside_the_group_is_400(client, groups_repo, repo):
+    response = client.post(URL, json=settle_all_body(with_user=str(uuid4())))
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "MEMBER_NOT_IN_GROUP"
+
+
+def test_settle_all_by_a_non_member_is_forbidden(client, groups_repo, repo):
+    groups_repo.get_member_ids.return_value = {BEN_ID}
+
+    response = client.post(URL, json=settle_all_body())
+
+    assert response.status_code == 403
+    repo.settle_all.assert_not_called()
+
+
+def test_settle_all_must_be_true(client, groups_repo, repo):
+    response = client.post(URL, json=settle_all_body(settle_all=False))
+
+    assert response.status_code == 422
+    repo.settle_all.assert_not_called()

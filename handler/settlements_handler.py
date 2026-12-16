@@ -4,7 +4,11 @@ from uuid import UUID
 
 from dto.auth_dto import CurrentUser
 from dto.mutation_dto import MutationResponse
-from dto.settlements_dto import SettlementRequest, SettlementResponse
+from dto.settlements_dto import (
+    SettleAllRequest,
+    SettlementRequest,
+    SettlementResponse,
+)
 from error_handlers import ApiError
 from handler import groups_handler
 from repository import settlements_repository
@@ -48,6 +52,44 @@ def create_settlement(
         },
     )
     return _mutation(settlement, user)
+
+
+def settle_all(
+    group_id: UUID, request: SettleAllRequest, user: CurrentUser
+) -> MutationResponse[SettlementResponse]:
+    """Settle the full balance with one person; the server works out the amount and direction."""
+    member_ids = groups_handler.get_member_ids(group_id, user.user_id)
+    if request.with_user == user.user_id:
+        raise ApiError(400, "SAME_PERSON", "Pick two different people.")
+    if request.with_user not in member_ids:
+        raise ApiError(400, "MEMBER_NOT_IN_GROUP", "That person is not in the group")
+    settlement = settlements_repository.settle_all(
+        group_id,
+        user.user_id,
+        request.with_user,
+        request.expected_amount_centavos,
+        clock.today(),
+    )
+    if settlement is None:
+        _explain_failed_settle_all(group_id, user, request.with_user)
+    return _mutation(settlement, user)
+
+
+def _explain_failed_settle_all(group_id: UUID, user: CurrentUser, other: UUID):
+    """Nothing was settled: either there is nothing to settle or the amount went stale."""
+    balance = settlements_repository.get_pairwise_balance(group_id, user.user_id, other)
+    if balance == 0:
+        raise ApiError(422, "NOTHING_TO_SETTLE", "There is nothing to settle")
+    raise ApiError(409, "BALANCE_CHANGED", "The balance changed. Review the new amount")
+
+
+def record_settlement(
+    group_id: UUID, request: SettlementRequest | SettleAllRequest, user: CurrentUser
+) -> MutationResponse[SettlementResponse]:
+    """POST /settlements takes either a payment or a settle-all request."""
+    if isinstance(request, SettleAllRequest):
+        return settle_all(group_id, request, user)
+    return create_settlement(group_id, request, user)
 
 
 def undo_settlement(
