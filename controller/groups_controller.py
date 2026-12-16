@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Request, Response, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
@@ -17,7 +17,7 @@ from dto.groups_dto import (
     RenameGroupRequest,
 )
 from dto.mutation_dto import MutationResponse
-from handler import groups_handler
+from handler import groups_handler, idempotency
 
 router = APIRouter(tags=["Groups"])
 
@@ -28,9 +28,16 @@ router = APIRouter(tags=["Groups"])
     status_code=status.HTTP_201_CREATED,
 )
 def create_group(
-    request: CreateGroupRequest, user: CurrentUser = Depends(get_current_user)
+    request: CreateGroupRequest,
+    user: CurrentUser = Depends(get_current_user),
+    idempotency_key: str | None = Header(default=None, max_length=100),
 ):
-    return groups_handler.create_group(request, user)
+    return idempotency.run_once(
+        user.user_id,
+        "create-group",
+        idempotency_key,
+        lambda: groups_handler.create_group(request, user),
+    )
 
 
 @router.get("/groups/{group_id}/overview", response_model=GroupOverviewResponse)

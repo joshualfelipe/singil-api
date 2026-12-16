@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, status
 
 from controller.auth_controller import get_current_user
 from dto.auth_dto import CurrentUser
@@ -12,7 +12,7 @@ from dto.settlements_dto import (
     SettlementRequest,
     SettlementResponse,
 )
-from handler import settlements_handler
+from handler import idempotency, settlements_handler
 
 router = APIRouter(tags=["Settlements"])
 
@@ -26,9 +26,15 @@ def create_settlement(
     group_id: UUID,
     request: SettlementRequest | SettleAllRequest,
     user: CurrentUser = Depends(get_current_user),
+    idempotency_key: str | None = Header(default=None, max_length=100),
 ):
     """Record a payment, or settle the whole balance with one person."""
-    return settlements_handler.record_settlement(group_id, request, user)
+    return idempotency.run_once(
+        user.user_id,
+        f"create-settlement-{group_id}",
+        idempotency_key,
+        lambda: settlements_handler.record_settlement(group_id, request, user),
+    )
 
 
 @router.delete(
