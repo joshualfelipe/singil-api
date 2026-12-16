@@ -1,6 +1,24 @@
-"""Member routes (spec 7.2).
+"""Member routes (spec 7.2)."""
 
-No `router` is defined yet, so router_loader skips this file.
-"""
+from uuid import UUID
 
-# TODO: POST /groups/{id}/members
+from fastapi import APIRouter, Depends
+
+from controller.auth_controller import get_current_user
+from dto.auth_dto import CurrentUser
+from dto.members_dto import AddMemberRequest, AddMemberResult
+from dto.mutation_dto import MutationResponse
+from handler import members_handler
+
+router = APIRouter(tags=["Members"])
+
+
+@router.post(
+    "/groups/{group_id}/members", response_model=MutationResponse[AddMemberResult]
+)
+def add_member(
+    group_id: UUID,
+    request: AddMemberRequest,
+    user: CurrentUser = Depends(get_current_user),
+):
+    return members_handler.add_member(group_id, request, user)
