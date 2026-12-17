@@ -6,6 +6,7 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from repository import notifications_repository
 from service import db_service
 
 
@@ -30,6 +31,9 @@ def log_activity(
         "insert into activity_log (group_id, actor, action, entity_id, before, after) "
         "values (%s, %s, %s, %s, %s, %s)",
         (group_id, actor, action, entity_id, _json(before), _json(after)),
+    )
+    notifications_repository.add_for_activity(
+        conn, group_id, actor, action, entity_id, before, after
     )
 
 
