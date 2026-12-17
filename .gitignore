@@ -233,3 +233,7 @@ supabase/.branches/
 # Keys
 *.pem
 *.key
+
+# Local git tooling (kept on disk, not shared)
+.gitmessage
+.pre-commit-config.yaml

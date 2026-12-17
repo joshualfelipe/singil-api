@@ -1,7 +1,7 @@
 # Singil API
 
 A backend service for Singil, a Splitwise-style expense splitting app, built with FastAPI.
-The project uses a layered architecture to separate routing, business logic, and data access.
+It covers groups, expenses, settlements, members, invite links and an activity log.
 
 ## Project Structure
 
@@ -13,12 +13,12 @@ singil-api/
 ├── controller/                  # HTTP routes and router registration
 ├── handler/                     # Application/business logic
 ├── repository/                  # Data access layer (SQL)
-├── service/                     # Database connection pool
+├── service/                     # Database pool, auth and security middleware
 ├── dto/                         # Request and response models
 ├── supabase/migrations/         # SQL migrations, run in filename order
 ├── tests/                       # API and unit tests
-├── requirements.txt             # Python dependencies
-└── README.md
+├── render.yaml                  # Render deployment
+└── requirements.txt             # Python dependencies
 ```
 
 ## Setup
@@ -60,15 +60,4 @@ From the project root:
 python -m pytest tests
 ```
 
-Tests mock the database, so they never touch Supabase. They include hypothesis property tests for the split rules.
-
-## Checks before committing
-
-```bash
-pre-commit install -t pre-commit -t commit-msg   # once; needs gitleaks (brew install gitleaks)
-pip-audit -r requirements.txt                    # known vulnerabilities in dependencies
-```
-
-## Deploying
-
-`render.yaml` describes the Render service. Set `SUPABASE_URL`, `DATABASE_URL` and `CORS_ORIGINS` in the Render dashboard. `supabase/manual/create_app_role.sql` creates an optional limited database login for the API.
+Tests mock the database, so they never touch Supabase.
