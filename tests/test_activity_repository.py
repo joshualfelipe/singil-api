@@ -25,7 +25,7 @@ def test_log_activity_stores_missing_before_and_after_as_null(mocker):
     conn = mocker.MagicMock()
 
     activity_repository.log_activity(
-        conn, uuid4(), uuid4(), "expense.created", uuid4(), None, None
+        conn, uuid4(), uuid4(), "group.renamed", uuid4(), None, None
     )
 
     params = conn.execute.call_args.args[1]
