@@ -65,6 +65,7 @@ def test_me_lists_my_groups(client, repo):
                 "id": str(group_id),
                 "name": "Trip",
                 "created_by": creator_id,
+                "currency": "PHP",
                 "member_count": 3,
                 "my_net_centavos": -2_500,
             }
@@ -78,6 +79,7 @@ def test_me_lists_my_groups(client, repo):
             "id": str(group_id),
             "name": "Trip",
             "created_by": creator_id,
+            "currency": "PHP",
             "member_count": 3,
             "my_net_centavos": -2_500,
         }

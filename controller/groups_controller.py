@@ -14,7 +14,7 @@ from dto.groups_dto import (
     GroupDetails,
     GroupOverviewResponse,
     GroupResponse,
-    RenameGroupRequest,
+    UpdateGroupRequest,
     TransferOwnershipRequest,
 )
 from dto.mutation_dto import MutationResponse
@@ -57,12 +57,12 @@ def group_overview(
 
 
 @router.patch("/groups/{group_id}", response_model=MutationResponse[GroupDetails])
-def rename_group(
+def update_group(
     group_id: UUID,
-    request: RenameGroupRequest,
+    request: UpdateGroupRequest,
     user: CurrentUser = Depends(get_current_user),
 ):
-    return groups_handler.rename_group(group_id, request, user)
+    return groups_handler.update_group(group_id, request, user)
 
 
 @router.post(

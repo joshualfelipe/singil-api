@@ -1,7 +1,7 @@
 """Group DTOs (spec 7.2, D21)."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, StringConstraints
@@ -15,8 +15,12 @@ GroupName = Annotated[
 ]
 
 
+Currency = Literal["PHP", "USD", "JPY", "SGD", "TWD", "THB"]
+
+
 class CreateGroupRequest(BaseModel):
     name: GroupName
+    currency: Currency = "PHP"
 
 
 class DeleteGroupResult(BaseModel):
@@ -29,8 +33,11 @@ class DeleteGroupResponse(BaseModel):
     item: DeleteGroupResult
 
 
-class RenameGroupRequest(BaseModel):
+class UpdateGroupRequest(BaseModel):
+    """The new name, and optionally a new currency (None keeps the current one)."""
+
     name: GroupName
+    currency: Currency | None = None
 
 
 class TransferOwnershipRequest(BaseModel):
@@ -43,6 +50,7 @@ class GroupSummary(BaseModel):
     id: UUID
     name: str
     created_by: UUID
+    currency: Currency = "PHP"
     member_count: int
     my_net_centavos: int = 0
 
@@ -51,6 +59,7 @@ class GroupDetails(BaseModel):
     id: UUID
     name: str
     created_by: UUID
+    currency: Currency = "PHP"
     version: int
     created_at: datetime
 

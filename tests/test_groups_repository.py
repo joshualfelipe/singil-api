@@ -77,7 +77,7 @@ def test_a_failed_check_leaves_the_group_untouched(monkeypatch):
 @pytest.mark.parametrize(
     "sql",
     [
-        groups_repository.RENAME_GROUP_SQL,
+        groups_repository.UPDATE_GROUP_SQL,
         groups_repository.DELETE_FACTS_SQL,
         profiles_repository.GET_ME_SQL,
         activity_repository.LIST_ACTIVITY_SQL,

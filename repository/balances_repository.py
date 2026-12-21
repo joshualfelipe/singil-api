@@ -11,9 +11,13 @@ def get_group_overview(group_id: UUID, user_id: UUID) -> dict:
     """Call the get_group_overview SQL function; it returns the whole screen as jsonb."""
     with db_service.get_connection() as conn:
         row = conn.execute(
-            "select get_group_overview(%s, %s) as overview", (group_id, user_id)
+            "select get_group_overview(%s, %s) as overview, "
+            "(select currency from groups where id = %s) as currency",
+            (group_id, user_id, group_id),
         ).fetchone()
-    return row["overview"]
+    overview = row["overview"]
+    overview["group"]["currency"] = row["currency"]
+    return overview
 
 
 HISTORY_PAGE_SIZE = 10

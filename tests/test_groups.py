@@ -27,6 +27,7 @@ def group_row(name="Trip") -> dict:
         "id": uuid4(),
         "name": name,
         "created_by": USER.user_id,
+        "currency": "PHP",
         "version": 0,
         "created_at": NOW,
     }
@@ -62,7 +63,7 @@ def test_create_group_returns_group_with_creator_as_member(client, repo):
     assert item["name"] == "Trip"
     assert item["created_by"] == str(USER.user_id)
     assert [m["user_id"] for m in item["members"]] == [str(USER.user_id)]
-    repo.create_group.assert_called_once_with("Trip", USER.user_id)
+    repo.create_group.assert_called_once_with("Trip", "PHP", USER.user_id)
 
 
 def test_create_group_trims_the_name(client, repo):
@@ -70,7 +71,7 @@ def test_create_group_trims_the_name(client, repo):
 
     client.post("/api/v1/groups", json={"name": "  Trip  "})
 
-    repo.create_group.assert_called_once_with("Trip", USER.user_id)
+    repo.create_group.assert_called_once_with("Trip", "PHP", USER.user_id)
 
 
 def test_create_group_also_returns_the_fresh_overview(client, repo):
@@ -100,8 +101,8 @@ def renamed_group(name="Barkada") -> dict:
     return group_row(name)
 
 
-def test_rename_group_returns_the_group_and_the_fresh_overview(client, repo):
-    repo.rename_group.return_value = renamed_group("Barkada")
+def test_update_group_returns_the_group_and_the_fresh_overview(client, repo):
+    repo.update_group.return_value = renamed_group("Barkada")
     group_id = uuid4()
 
     response = client.patch(f"/api/v1/groups/{group_id}", json={"name": "  Barkada  "})
@@ -110,11 +111,11 @@ def test_rename_group_returns_the_group_and_the_fresh_overview(client, repo):
     assert response.status_code == 200
     assert body["item"]["name"] == "Barkada"
     assert body["overview"]["group"]["name"] == "Trip"
-    repo.rename_group.assert_called_once_with(group_id, "Barkada", USER.user_id)
+    repo.update_group.assert_called_once_with(group_id, "Barkada", None, USER.user_id)
 
 
-def test_rename_group_is_forbidden_for_non_members(client, repo):
-    repo.rename_group.return_value = None
+def test_update_group_is_forbidden_for_non_members(client, repo):
+    repo.update_group.return_value = None
 
     response = client.patch(f"/api/v1/groups/{uuid4()}", json={"name": "Barkada"})
 
@@ -123,27 +124,28 @@ def test_rename_group_is_forbidden_for_non_members(client, repo):
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 81])
-def test_rename_group_rejects_bad_names(client, repo, name):
+def test_update_group_rejects_bad_names(client, repo, name):
     response = client.patch(f"/api/v1/groups/{uuid4()}", json={"name": name})
 
     assert response.status_code == 422
-    repo.rename_group.assert_not_called()
+    repo.update_group.assert_not_called()
 
 
-def test_rename_group_logs_the_old_and_new_name(mocker):
+def test_update_group_logs_the_old_and_new_name(mocker):
     from repository import groups_repository
 
     conn = mocker.MagicMock()
     conn.execute.return_value.fetchone.return_value = {
-        **group_row(),
+        **group_row("Barkada"),
         "old_name": "Trip",
+        "old_currency": "PHP",
     }
     borrow = mocker.patch("repository.groups_repository.db_service.get_connection")
     borrow.return_value.__enter__.return_value = conn
     log = mocker.patch("repository.groups_repository.activity_repository.log_activity")
     group_id = uuid4()
 
-    group = groups_repository.rename_group(group_id, "Barkada", USER.user_id)
+    group = groups_repository.update_group(group_id, "Barkada", None, USER.user_id)
 
     assert "old_name" not in group
     assert log.call_args.args[1:] == (
@@ -156,7 +158,7 @@ def test_rename_group_logs_the_old_and_new_name(mocker):
     )
 
 
-def test_rename_group_requires_a_token():
+def test_update_group_requires_a_token():
     response = TestClient(app).patch(f"/api/v1/groups/{uuid4()}", json={"name": "A"})
 
     assert response.status_code == 401
@@ -290,3 +292,40 @@ def test_transfer_requires_a_token():
     )
 
     assert response.status_code == 401
+
+
+def test_create_group_takes_a_currency(client, repo):
+    repo.create_group.return_value = {**group_row("Trip"), "currency": "JPY"}
+
+    response = client.post("/api/v1/groups", json={"name": "Trip", "currency": "JPY"})
+
+    assert response.json()["item"]["currency"] == "JPY"
+    repo.create_group.assert_called_once_with("Trip", "JPY", USER.user_id)
+
+
+def test_create_group_rejects_an_unknown_currency(client, repo):
+    response = client.post("/api/v1/groups", json={"name": "Trip", "currency": "XYZ"})
+
+    assert response.status_code == 422
+    repo.create_group.assert_not_called()
+
+
+def test_update_group_logs_a_currency_change(mocker):
+    from repository import groups_repository
+
+    conn = mocker.MagicMock()
+    conn.execute.return_value.fetchone.return_value = {
+        **group_row("Trip"),
+        "currency": "USD",
+        "old_name": "Trip",
+        "old_currency": "PHP",
+    }
+    borrow = mocker.patch("repository.groups_repository.db_service.get_connection")
+    borrow.return_value.__enter__.return_value = conn
+    log = mocker.patch("repository.groups_repository.activity_repository.log_activity")
+
+    groups_repository.update_group(uuid4(), "Trip", "USD", USER.user_id)
+
+    log.assert_called_once()
+    assert log.call_args.args[3] == "group.currency_changed"
+    assert log.call_args.args[5:] == ({"currency": "PHP"}, {"currency": "USD"})

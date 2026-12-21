@@ -11,8 +11,8 @@ from dto.groups_dto import (
     GroupOverviewResponse,
     GroupResponse,
     MemberResponse,
-    RenameGroupRequest,
     TransferOwnershipRequest,
+    UpdateGroupRequest,
 )
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
@@ -32,18 +32,20 @@ def create_group(
     """Create the group with the caller as its first member; return it and its overview."""
     # The group's created_by points at profiles, so make sure the caller has one
     profile = auth_handler.get_or_create_profile(user)
-    group = groups_repository.create_group(request.name, profile.id)
+    group = groups_repository.create_group(request.name, request.currency, profile.id)
     item = GroupResponse(**group, members=[_member_from_profile(profile)])
     return MutationResponse(
         item=item, overview=build_overview(group["id"], user.user_id)
     )
 
 
-def rename_group(
-    group_id: UUID, request: RenameGroupRequest, user: CurrentUser
+def update_group(
+    group_id: UUID, request: UpdateGroupRequest, user: CurrentUser
 ) -> MutationResponse[GroupDetails]:
-    """Any member can rename; returns the group and the fresh overview."""
-    group = groups_repository.rename_group(group_id, request.name, user.user_id)
+    """Any member can rename or change the currency; returns the group and the fresh overview."""
+    group = groups_repository.update_group(
+        group_id, request.name, request.currency, user.user_id
+    )
     if group is None:
         raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
     return MutationResponse(
