@@ -6,15 +6,16 @@ from uuid import UUID
 from repository import activity_repository
 from service import db_service
 
-GROUP_COLUMNS = "id, name, created_by, version, created_at"
+GROUP_COLUMNS = "id, name, created_by, currency, version, created_at"
 
 
-def create_group(name: str, user_id: UUID) -> dict:
+def create_group(name: str, currency: str, user_id: UUID) -> dict:
     """Insert the group and its creator as a member in one transaction."""
     with db_service.get_connection() as conn:
         group_id = conn.execute(
-            "insert into groups (name, created_by) values (%s, %s) returning id",
-            (name, user_id),
+            "insert into groups (name, currency, created_by) values (%s, %s, %s) "
+            "returning id",
+            (name, currency, user_id),
         ).fetchone()["id"]
         conn.execute(
             "insert into group_members (group_id, user_id) values (%s, %s)",
@@ -26,36 +27,57 @@ def create_group(name: str, user_id: UUID) -> dict:
         ).fetchone()
 
 
-# One statement: checks the caller is a member, renames, bumps the version (the
-# ETag) and returns the old name for the activity log.
-RENAME_GROUP_SQL = f"""
-with old as (select name from groups where id = %(group_id)s)
-update groups set name = %(name)s, version = version + 1
+# One statement: checks the caller is a member, updates, bumps the version (the
+# ETag) and returns the old values for the activity log. A null currency keeps it.
+UPDATE_GROUP_SQL = f"""
+with old as (select name, currency from groups where id = %(group_id)s)
+update groups set name = %(name)s, currency = coalesce(%(currency)s, currency),
+                  version = version + 1
 where id = %(group_id)s and deleted_at is null
   and exists (select 1 from group_members
               where group_id = %(group_id)s and user_id = %(actor_id)s)
-returning {GROUP_COLUMNS}, (select name from old) as old_name
+returning {GROUP_COLUMNS}, (select name from old) as old_name,
+          (select currency from old) as old_currency
 """
 
 
-def rename_group(group_id: UUID, name: str, actor_id: UUID) -> dict | None:
-    """Rename and log group.renamed; None if the actor is not a member."""
-    params = {"group_id": group_id, "name": name, "actor_id": actor_id}
+def update_group(
+    group_id: UUID, name: str, currency: str | None, actor_id: UUID
+) -> dict | None:
+    """Update the group and log what changed; None if the actor is not a member."""
+    params = {
+        "group_id": group_id,
+        "name": name,
+        "currency": currency,
+        "actor_id": actor_id,
+    }
     with db_service.get_connection() as conn:
-        group = conn.execute(RENAME_GROUP_SQL, params).fetchone()
+        group = conn.execute(UPDATE_GROUP_SQL, params).fetchone()
         if group is None:
             return None
         old_name = group.pop("old_name")
-        activity_repository.log_activity(
-            conn,
-            group_id,
-            actor_id,
-            "group.renamed",
-            group_id,
-            {"name": old_name},
-            {"name": name},
-        )
+        old_currency = group.pop("old_currency")
+        _log_changes(conn, group_id, group, actor_id, old_name, old_currency)
     return group
+
+
+def _log_changes(
+    conn, group_id: UUID, group: dict, actor_id: UUID, old_name: str, old_currency: str
+):
+    for action, key, old in (
+        ("group.renamed", "name", old_name),
+        ("group.currency_changed", "currency", old_currency),
+    ):
+        if group[key] != old:
+            activity_repository.log_activity(
+                conn,
+                group_id,
+                actor_id,
+                action,
+                group_id,
+                {key: old},
+                {key: group[key]},
+            )
 
 
 def get_member_ids(group_id: UUID) -> set[UUID]:

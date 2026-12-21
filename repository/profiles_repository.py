@@ -56,6 +56,7 @@ select profile.*, (
     'id', g.id,
     'name', g.name,
     'created_by', g.created_by,
+    'currency', g.currency,
     'member_count', (select count(*) from group_members where group_id = g.id),
     'my_net_centavos', ({MY_NET_SQL})
   ) order by g.created_at desc, g.id), '[]'::jsonb)

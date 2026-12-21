@@ -33,7 +33,8 @@ where n.user_id = %(user_id)s
 """
 
 LIST_SQL = f"""
-select n.id, n.type, n.group_id, n.actor_id, n.data, n.created_at, n.read_at
+select n.id, n.type, n.group_id, n.actor_id, n.created_at, n.read_at,
+       n.data || jsonb_build_object('currency', g.currency) as data
 {VISIBLE_FROM}
   and (%(before_id)s::bigint is null or n.id < %(before_id)s)
 order by n.id desc
