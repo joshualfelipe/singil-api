@@ -174,3 +174,13 @@ def set_hidden(group_id: UUID, user_id: UUID, hidden: bool) -> bool:
             {"group_id": group_id, "user_id": user_id, "hidden": hidden},
         ).fetchone()
     return row is not None
+
+
+def get_ids_by_email(user_ids: list[UUID], emails: list[str]) -> set[UUID]:
+    """Which of these profiles have one of these (lowercase) emails."""
+    with db_service.get_connection() as conn:
+        rows = conn.execute(
+            "select id from profiles where id = any(%s) and lower(email) = any(%s)",
+            (user_ids, emails),
+        ).fetchall()
+    return {row["id"] for row in rows}

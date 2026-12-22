@@ -18,6 +18,7 @@ class ActivityEntry(BaseModel):
     before: dict | None
     after: dict | None
     created_at: datetime
+    by_admin: bool = False
 
 
 class ActivityPage(BaseModel):

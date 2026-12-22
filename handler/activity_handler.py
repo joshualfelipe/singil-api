@@ -7,12 +7,19 @@ from dto.activity_dto import ActivityCursor, ActivityPage
 from dto.auth_dto import CurrentUser
 from dto.history_dto import HistoryCursor, HistoryPage
 from error_handlers import ApiError
+from handler import auth_handler
 from handler.cursor import decode_cursor, encode_cursor
 from repository import activity_repository, balances_repository
 
 
 def _not_a_member() -> ApiError:
     return ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+
+
+def mark_admin_actions(rows: list[dict]) -> list[dict]:
+    """Flag the entries done by an admin, so everyone can see who acted."""
+    admin_ids = auth_handler.admin_ids_among(list({row["actor"] for row in rows}))
+    return [{**row, "by_admin": row["actor"] in admin_ids} for row in rows]
 
 
 def get_history(
@@ -46,7 +53,7 @@ def get_activity(group_id: UUID, user: CurrentUser, cursor: str | None) -> Activ
         raise _not_a_member()
     rows = result["items"]
     page_size = activity_repository.ACTIVITY_PAGE_SIZE
-    shown = rows[:page_size]
+    shown = mark_admin_actions(rows[:page_size])
     next_cursor = {"id": shown[-1]["id"]} if len(rows) > page_size else None
     return ActivityPage(
         items=shown,

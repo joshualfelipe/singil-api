@@ -4,6 +4,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 from repository import activity_repository
+from repository.access import ACTOR_CAN_ACT_SQL
 from service import db_service
 
 GROUP_COLUMNS = "id, name, created_by, currency, version, created_at"
@@ -34,22 +35,26 @@ with old as (select name, currency from groups where id = %(group_id)s)
 update groups set name = %(name)s, currency = coalesce(%(currency)s, currency),
                   version = version + 1
 where id = %(group_id)s and deleted_at is null
-  and exists (select 1 from group_members
-              where group_id = %(group_id)s and user_id = %(actor_id)s)
+  and {ACTOR_CAN_ACT_SQL}
 returning {GROUP_COLUMNS}, (select name from old) as old_name,
           (select currency from old) as old_currency
 """
 
 
 def update_group(
-    group_id: UUID, name: str, currency: str | None, actor_id: UUID
+    group_id: UUID,
+    name: str,
+    currency: str | None,
+    actor_id: UUID,
+    is_admin: bool = False,
 ) -> dict | None:
-    """Update the group and log what changed; None if the actor is not a member."""
+    """Update the group and log what changed; None if the actor may not."""
     params = {
         "group_id": group_id,
         "name": name,
         "currency": currency,
         "actor_id": actor_id,
+        "is_admin": is_admin,
     }
     with db_service.get_connection() as conn:
         group = conn.execute(UPDATE_GROUP_SQL, params).fetchone()
@@ -121,12 +126,10 @@ def is_member(group_id: UUID, user_id: UUID) -> bool:
 
 # Who created the group, whether the actor is in it, and whether anyone still has a
 # non-zero net (paid - owed + settlements paid - settlements received).
-DELETE_FACTS_SQL = """
+DELETE_FACTS_SQL = f"""
 select
   (select created_by from groups where id = %(group_id)s) as created_by,
-  exists (select 1 from group_members m join groups g on g.id = m.group_id
-          where m.group_id = %(group_id)s and m.user_id = %(actor_id)s
-            and g.deleted_at is null) as actor_is_member,
+  {ACTOR_CAN_ACT_SQL} as actor_is_member,
   exists (
     select 1 from group_members m
     where m.group_id = %(group_id)s and (
@@ -150,12 +153,10 @@ select
 
 # Who owns the group, whether the actor and the chosen person are in it, and their names
 # for the activity log.
-OWNERSHIP_FACTS_SQL = """
+OWNERSHIP_FACTS_SQL = f"""
 select
   (select created_by from groups where id = %(group_id)s) as created_by,
-  exists (select 1 from group_members m join groups g on g.id = m.group_id
-          where m.group_id = %(group_id)s and m.user_id = %(actor_id)s
-            and g.deleted_at is null) as actor_is_member,
+  {ACTOR_CAN_ACT_SQL} as actor_is_member,
   exists (select 1 from group_members
           where group_id = %(group_id)s and user_id = %(new_owner_id)s) as new_owner_is_member,
   (select name from profiles where id = %(actor_id)s) as actor_name,
@@ -164,7 +165,11 @@ select
 
 
 def transfer_ownership(
-    group_id: UUID, actor_id: UUID, new_owner_id: UUID, check: Callable[[dict], None]
+    group_id: UUID,
+    actor_id: UUID,
+    new_owner_id: UUID,
+    check: Callable[[dict], None],
+    is_admin: bool = False,
 ) -> dict:
     """Hand the group to another member if `check(facts)` passes; logs group.owner_changed.
 
@@ -174,6 +179,7 @@ def transfer_ownership(
         "group_id": group_id,
         "actor_id": actor_id,
         "new_owner_id": new_owner_id,
+        "is_admin": is_admin,
     }
     with db_service.get_connection() as conn:
         conn.execute("select 1 from groups where id = %s for update", (group_id,))
@@ -196,13 +202,18 @@ def transfer_ownership(
     return group
 
 
-def delete_group(group_id: UUID, actor_id: UUID, check: Callable[[dict], None]) -> None:
+def delete_group(
+    group_id: UUID,
+    actor_id: UUID,
+    check: Callable[[dict], None],
+    is_admin: bool = False,
+) -> None:
     """Soft delete if `check(facts)` passes.
 
     The group row stays locked until commit, so no expense or payment can slip in
     between the balance check and the delete.
     """
-    params = {"group_id": group_id, "actor_id": actor_id}
+    params = {"group_id": group_id, "actor_id": actor_id, "is_admin": is_admin}
     with db_service.get_connection() as conn:
         conn.execute("select 1 from groups where id = %s for update", (group_id,))
         check(conn.execute(DELETE_FACTS_SQL, params).fetchone())

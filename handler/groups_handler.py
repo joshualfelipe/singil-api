@@ -32,6 +32,7 @@ def create_group(
     request: CreateGroupRequest, user: CurrentUser
 ) -> MutationResponse[GroupResponse]:
     """Create the group with the caller as its first member; return it and its overview."""
+    auth_handler.reject_admin(user)
     # The group's created_by points at profiles, so make sure the caller has one
     profile = auth_handler.get_or_create_profile(user)
     group = groups_repository.create_group(request.name, request.currency, profile.id)
@@ -46,7 +47,11 @@ def update_group(
 ) -> MutationResponse[GroupDetails]:
     """Any member can rename or change the currency; returns the group and the fresh overview."""
     group = groups_repository.update_group(
-        group_id, request.name, request.currency, user.user_id
+        group_id,
+        request.name,
+        request.currency,
+        user.user_id,
+        auth_handler.is_admin(user),
     )
     if group is None:
         raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
@@ -61,10 +66,10 @@ def assert_member(group_id: UUID, user_id: UUID) -> None:
         raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
 
 
-def get_member_ids(group_id: UUID, user_id: UUID) -> set[UUID]:
-    """Everyone in the group; 403 unless the caller is one of them."""
+def get_member_ids(group_id: UUID, user: CurrentUser) -> set[UUID]:
+    """Everyone in the group; 403 unless the caller is one of them (or an admin)."""
     member_ids = groups_repository.get_member_ids(group_id)
-    if user_id not in member_ids:
+    if user.user_id not in member_ids and not auth_handler.is_admin(user):
         raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
     return member_ids
 
@@ -117,11 +122,11 @@ def get_overview(
     return _etag(overview.group.version, user.user_id), overview
 
 
-def _check_deletion(facts: dict, user_id: UUID) -> None:
-    """Raise unless this member may delete the group right now."""
+def _check_deletion(facts: dict, user: CurrentUser) -> None:
+    """Raise unless this member (or an admin) may delete the group right now."""
     if not facts["actor_is_member"]:
         raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
-    if facts["created_by"] != user_id:
+    if facts["created_by"] != user.user_id and not auth_handler.is_admin(user):
         raise ApiError(
             403, "NOT_CREATOR", "Only the group creator can delete the group"
         )
@@ -133,15 +138,15 @@ def _check_deletion(facts: dict, user_id: UUID) -> None:
         )
 
 
-def _check_transfer(facts: dict, user_id: UUID, new_owner_id: UUID) -> None:
-    """Raise unless the creator is handing the group to another member."""
+def _check_transfer(facts: dict, user: CurrentUser, new_owner_id: UUID) -> None:
+    """Raise unless the creator (or an admin) is handing the group to another member."""
     if not facts["actor_is_member"]:
         raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
-    if facts["created_by"] != user_id:
+    if facts["created_by"] != user.user_id and not auth_handler.is_admin(user):
         raise ApiError(
             403, "NOT_CREATOR", "Only the group creator can transfer ownership"
         )
-    if new_owner_id == user_id:
+    if new_owner_id == facts["created_by"]:
         raise ApiError(400, "ALREADY_OWNER", "You already own this group")
     if not facts["new_owner_is_member"]:
         raise ApiError(404, "MEMBER_NOT_FOUND", "That person isn't in this group")
@@ -155,7 +160,8 @@ def transfer_ownership(
         group_id,
         user.user_id,
         request.new_owner_id,
-        lambda facts: _check_transfer(facts, user.user_id, request.new_owner_id),
+        lambda facts: _check_transfer(facts, user, request.new_owner_id),
+        auth_handler.is_admin(user),
     )
     return MutationResponse(
         item=GroupDetails(**group), overview=build_overview(group_id, user.user_id)
@@ -165,7 +171,10 @@ def transfer_ownership(
 def delete_group(group_id: UUID, user: CurrentUser) -> DeleteGroupResponse:
     """Creator-only soft delete, blocked while anyone has a balance. No overview comes back."""
     groups_repository.delete_group(
-        group_id, user.user_id, lambda facts: _check_deletion(facts, user.user_id)
+        group_id,
+        user.user_id,
+        lambda facts: _check_deletion(facts, user),
+        auth_handler.is_admin(user),
     )
     return DeleteGroupResponse(item=DeleteGroupResult(message="Group deleted."))
 

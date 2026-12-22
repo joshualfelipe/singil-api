@@ -1,6 +1,7 @@
 """Auth business logic (spec 8, 11e)."""
 
 from functools import lru_cache
+from uuid import UUID
 
 import jwt
 from fastapi import HTTPException, status
@@ -96,12 +97,38 @@ def get_or_create_profile(user: CurrentUser) -> ProfileResponse:
     return ProfileResponse.model_validate(row)
 
 
+def is_admin(user: CurrentUser) -> bool:
+    """Whether the signed-in email is on the ADMIN_EMAILS list."""
+    return user.email.lower() in settings.admin_email_list
+
+
+def require_admin(user: CurrentUser) -> CurrentUser:
+    """The user, or 403 when they are not an admin."""
+    if not is_admin(user):
+        raise ApiError(403, "NOT_ADMIN", "Admin access only")
+    return user
+
+
+def admin_ids_among(user_ids: list[UUID]) -> set[UUID]:
+    """Which of these people are admins; no query when there are none configured."""
+    emails = sorted(settings.admin_email_list)
+    if not emails or not user_ids:
+        return set()
+    return profiles_repository.get_ids_by_email(user_ids, emails)
+
+
+def reject_admin(user: CurrentUser) -> None:
+    """Admins manage groups but never belong to one."""
+    if is_admin(user):
+        raise ApiError(403, "ADMIN_CANNOT_JOIN", "Admin accounts can't be in groups")
+
+
 def get_me(user: CurrentUser) -> MeResponse:
     """The caller's profile and the groups they belong to, in one query."""
     row = profiles_repository.get_me(
         user.user_id, user.name, user.email, user.avatar_url
     )
-    return MeResponse.model_validate(row)
+    return MeResponse.model_validate({**row, "is_admin": is_admin(user)})
 
 
 def update_name(user: CurrentUser, name: str) -> UpdateProfileResponse:
