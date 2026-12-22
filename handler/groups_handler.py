@@ -10,6 +10,8 @@ from dto.groups_dto import (
     GroupDetails,
     GroupOverviewResponse,
     GroupResponse,
+    GroupVisibilityRequest,
+    GroupVisibilityResponse,
     MemberResponse,
     TransferOwnershipRequest,
     UpdateGroupRequest,
@@ -17,7 +19,7 @@ from dto.groups_dto import (
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
 from handler import auth_handler, balances_handler, cursor, former_members
-from repository import balances_repository, groups_repository
+from repository import balances_repository, groups_repository, profiles_repository
 
 
 def _member_from_profile(profile: ProfileResponse) -> MemberResponse:
@@ -166,3 +168,12 @@ def delete_group(group_id: UUID, user: CurrentUser) -> DeleteGroupResponse:
         group_id, user.user_id, lambda facts: _check_deletion(facts, user.user_id)
     )
     return DeleteGroupResponse(item=DeleteGroupResult(message="Group deleted."))
+
+
+def set_hidden(
+    group_id: UUID, request: GroupVisibilityRequest, user: CurrentUser
+) -> GroupVisibilityResponse:
+    """Hide or unhide the group in the caller's own list."""
+    if not profiles_repository.set_hidden(group_id, user.user_id, request.hidden):
+        raise ApiError(403, "NOT_A_MEMBER", "You're not a member of this group")
+    return GroupVisibilityResponse(hidden=request.hidden)

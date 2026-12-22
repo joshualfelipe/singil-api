@@ -12,11 +12,14 @@ def get_group_overview(group_id: UUID, user_id: UUID) -> dict:
     with db_service.get_connection() as conn:
         row = conn.execute(
             "select get_group_overview(%s, %s) as overview, "
-            "(select currency from groups where id = %s) as currency",
-            (group_id, user_id, group_id),
+            "(select currency from groups where id = %s) as currency, "
+            "(select coalesce(sum(amount_centavos), 0) from expenses "
+            "where group_id = %s and deleted_at is null) as total_spent",
+            (group_id, user_id, group_id, group_id),
         ).fetchone()
     overview = row["overview"]
     overview["group"]["currency"] = row["currency"]
+    overview["total_spent_centavos"] = row["total_spent"]
     return overview
 
 
