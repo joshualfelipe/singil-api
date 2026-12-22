@@ -16,7 +16,7 @@ from dto.expenses_dto import (
 )
 from dto.mutation_dto import MutationResponse
 from error_handlers import ApiError
-from handler import groups_handler
+from handler import auth_handler, groups_handler
 from repository import expenses_repository
 from service import clock
 
@@ -131,12 +131,12 @@ def _check_everyone_is_a_member(request: ExpenseRequest, member_ids: set[UUID]) 
     )
 
 
-def _check_nobody_has_left(expense: dict, user_id: UUID) -> None:
+def _check_nobody_has_left(expense: dict, user: CurrentUser) -> None:
     """A restored expense brings its balances back, so everyone on it must still be here."""
     # splits come back from jsonb, so their ids are strings
     split_ids = {UUID(str(split["user_id"])) for split in expense["splits"]}
     involved = {expense["paid_by"]} | split_ids
-    member_ids = groups_handler.get_member_ids(expense["group_id"], user_id)
+    member_ids = groups_handler.get_member_ids(expense["group_id"], user)
     _check_members(
         involved,
         member_ids,
@@ -159,7 +159,7 @@ def create_expense(
     group_id: UUID, request: ExpenseRequest, user: CurrentUser
 ) -> MutationResponse[ExpenseResponse]:
     """Check members, convert the split, store and log it; return the item and the fresh overview."""
-    member_ids = groups_handler.get_member_ids(group_id, user.user_id)
+    member_ids = groups_handler.get_member_ids(group_id, user)
     _check_everyone_is_a_member(request, member_ids)
     shares = convert_split(
         request.split_type,
@@ -175,19 +175,19 @@ def create_expense(
     return MutationResponse(item=ExpenseResponse(**expense), overview=overview)
 
 
-def _load_expense(expense_id: UUID, user_id: UUID) -> dict:
-    """The expense if the caller is involved in it: 404 if missing, 403 if not involved."""
-    expense = expenses_repository.get_expense(expense_id, user_id)
+def _load_expense(expense_id: UUID, user: CurrentUser) -> dict:
+    """The expense if the caller is involved in it (or is an admin): 404 if missing, 403 if not involved."""
+    expense = expenses_repository.get_expense(expense_id, user.user_id)
     if expense is None:
         raise ApiError(404, "NOT_FOUND", "This item no longer exists")
-    if not expense["involved"]:
+    if not expense["involved"] and not auth_handler.is_admin(user):
         raise ApiError(403, "NOT_INVOLVED", "You're not part of this expense")
     return expense
 
 
-def _load_live_expense(expense_id: UUID, user_id: UUID) -> dict:
+def _load_live_expense(expense_id: UUID, user: CurrentUser) -> dict:
     """Like _load_expense, but a soft-deleted expense counts as missing."""
-    expense = _load_expense(expense_id, user_id)
+    expense = _load_expense(expense_id, user)
     if expense["deleted_at"] is not None:
         raise ApiError(404, "NOT_FOUND", "This item no longer exists")
     return expense
@@ -195,7 +195,7 @@ def _load_live_expense(expense_id: UUID, user_id: UUID) -> dict:
 
 def get_expense(expense_id: UUID, user: CurrentUser) -> ExpenseResponse:
     """One expense with its splits, only for people involved in it (D12)."""
-    return ExpenseResponse(**_load_live_expense(expense_id, user.user_id))
+    return ExpenseResponse(**_load_live_expense(expense_id, user))
 
 
 def _stale_edit() -> ApiError:
@@ -208,10 +208,10 @@ def update_expense(
     expense_id: UUID, request: ExpenseUpdateRequest, user: CurrentUser
 ) -> MutationResponse[ExpenseResponse]:
     """Replace the expense if the editor saw its latest version (else 409 CONFLICT)."""
-    expense = _load_live_expense(expense_id, user.user_id)
+    expense = _load_live_expense(expense_id, user)
     if request.expected_updated_at != expense["updated_at"]:
         raise _stale_edit()
-    member_ids = groups_handler.get_member_ids(expense["group_id"], user.user_id)
+    member_ids = groups_handler.get_member_ids(expense["group_id"], user)
     _check_everyone_is_a_member(request, member_ids)
     shares = convert_split(
         request.split_type,
@@ -241,7 +241,7 @@ def delete_expense(
     expense_id: UUID, user: CurrentUser
 ) -> MutationResponse[ExpenseResponse]:
     """Soft delete (balances ignore it, History shows it deleted) and log it."""
-    expense = _load_live_expense(expense_id, user.user_id)
+    expense = _load_live_expense(expense_id, user)
     deleted = expenses_repository.soft_delete(expense_id, user.user_id, expense)
     if deleted is None:  # someone deleted it a moment ago
         raise ApiError(404, "NOT_FOUND", "This item no longer exists")
@@ -252,10 +252,10 @@ def restore_expense(
     expense_id: UUID, user: CurrentUser
 ) -> MutationResponse[ExpenseResponse]:
     """Undo a soft delete (the Undo toast)."""
-    expense = _load_expense(expense_id, user.user_id)
+    expense = _load_expense(expense_id, user)
     if expense["deleted_at"] is None:
         raise ApiError(409, "NOT_DELETED", "This expense is not deleted")
-    _check_nobody_has_left(expense, user.user_id)
+    _check_nobody_has_left(expense, user)
     restored = expenses_repository.restore(expense_id, user.user_id, expense)
     if restored is None:  # someone restored it a moment ago
         raise ApiError(409, "NOT_DELETED", "This expense is not deleted")

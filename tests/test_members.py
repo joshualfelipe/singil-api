@@ -48,7 +48,7 @@ def test_add_member_lowercases_and_trims_the_email(client, repo):
 
     assert response.status_code == 200
     repo.add_member_by_email.assert_called_once_with(
-        GROUP_ID, ME.user_id, "ben@example.com"
+        GROUP_ID, ME.user_id, "ben@example.com", False
     )
 
 
@@ -103,7 +103,7 @@ def facts(**overrides) -> dict:
 def run_check_on(repo, repo_facts: dict) -> None:
     """Make the mocked repository run the handler's check like the real one does."""
 
-    def fake_remove(group_id, actor_id, target_id, check):
+    def fake_remove(group_id, actor_id, target_id, check, is_admin):
         check(repo_facts)
         return repo_facts
 

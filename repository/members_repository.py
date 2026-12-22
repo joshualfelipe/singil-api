@@ -4,14 +4,14 @@ from typing import Callable
 from uuid import UUID
 
 from repository import activity_repository
+from repository.access import ACTOR_CAN_ACT_SQL
 from service import db_service
 
 # One statement: checks the actor is a member, finds the profile by email and
 # adds it. `on conflict do nothing` makes adding an existing member a no-op.
-ADD_MEMBER_SQL = """
+ADD_MEMBER_SQL = f"""
 with actor as (
-  select 1 from group_members m join groups g on g.id = m.group_id
-  where m.group_id = %(group_id)s and m.user_id = %(actor_id)s and g.deleted_at is null
+  select 1 where {ACTOR_CAN_ACT_SQL}
 ),
 target as (
   select id, name from profiles
@@ -29,13 +29,20 @@ select exists (select 1 from actor) as actor_is_member,
 """
 
 
-def add_member_by_email(group_id: UUID, actor_id: UUID, email: str) -> dict:
+def add_member_by_email(
+    group_id: UUID, actor_id: UUID, email: str, is_admin: bool = False
+) -> dict:
     """Add the profile with this email; returns actor_is_member and who was added.
 
     added_user_id is None when the email has no account or is already a member.
     The member.added activity entry commits with the insert.
     """
-    params = {"group_id": group_id, "actor_id": actor_id, "email": email}
+    params = {
+        "group_id": group_id,
+        "actor_id": actor_id,
+        "email": email,
+        "is_admin": is_admin,
+    }
     with db_service.get_connection() as conn:
         result = conn.execute(ADD_MEMBER_SQL, params).fetchone()
         if result["added_user_id"] is not None:
@@ -55,12 +62,10 @@ LOCK_GROUP_SQL = "select 1 from groups where id = %s for update"
 
 # Who is who, plus the target's net over non-deleted rows (paid - owed + settlements
 # paid - settlements received); removal is only allowed when it is exactly 0.
-REMOVAL_FACTS_SQL = """
+REMOVAL_FACTS_SQL = f"""
 select
   (select created_by from groups where id = %(group_id)s) as created_by,
-  exists (select 1 from group_members m join groups g on g.id = m.group_id
-          where m.group_id = %(group_id)s and m.user_id = %(actor_id)s
-            and g.deleted_at is null) as actor_is_member,
+  {ACTOR_CAN_ACT_SQL} as actor_is_member,
   (select p.name from group_members m join profiles p on p.id = m.user_id
    where m.group_id = %(group_id)s and m.user_id = %(target_id)s) as target_name,
   (select coalesce(sum(amount), 0) from (
@@ -89,6 +94,7 @@ def _delete_membership(
     target_id: UUID,
     check: Callable[[dict], None],
     action: str,
+    is_admin: bool = False,
 ) -> dict:
     """Delete the membership if `check(facts)` passes; returns the facts.
 
@@ -98,7 +104,12 @@ def _delete_membership(
     cannot slip in between the balance check and the delete. The `action` activity
     entry (member.removed or member.left) commits with the delete.
     """
-    params = {"group_id": group_id, "actor_id": actor_id, "target_id": target_id}
+    params = {
+        "group_id": group_id,
+        "actor_id": actor_id,
+        "target_id": target_id,
+        "is_admin": is_admin,
+    }
     with db_service.get_connection() as conn:
         conn.execute(LOCK_GROUP_SQL, (group_id,))
         facts = conn.execute(REMOVAL_FACTS_SQL, params).fetchone()
@@ -124,9 +135,12 @@ def remove_member(
     actor_id: UUID,
     target_id: UUID,
     check: Callable[[dict], None],
+    is_admin: bool = False,
 ) -> dict:
-    """The creator removes someone (logged as member.removed)."""
-    return _delete_membership(group_id, actor_id, target_id, check, "member.removed")
+    """The creator or an admin removes someone (logged as member.removed)."""
+    return _delete_membership(
+        group_id, actor_id, target_id, check, "member.removed", is_admin
+    )
 
 
 def leave_group(group_id: UUID, user_id: UUID, check: Callable[[dict], None]) -> dict:

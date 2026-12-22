@@ -1,6 +1,7 @@
 """Auth business logic (spec 8, 11e)."""
 
 from functools import lru_cache
+from uuid import UUID
 
 import jwt
 from fastapi import HTTPException, status
@@ -106,6 +107,20 @@ def require_admin(user: CurrentUser) -> CurrentUser:
     if not is_admin(user):
         raise ApiError(403, "NOT_ADMIN", "Admin access only")
     return user
+
+
+def admin_ids_among(user_ids: list[UUID]) -> set[UUID]:
+    """Which of these people are admins; no query when there are none configured."""
+    emails = sorted(settings.admin_email_list)
+    if not emails or not user_ids:
+        return set()
+    return profiles_repository.get_ids_by_email(user_ids, emails)
+
+
+def reject_admin(user: CurrentUser) -> None:
+    """Admins manage groups but never belong to one."""
+    if is_admin(user):
+        raise ApiError(403, "ADMIN_CANNOT_JOIN", "Admin accounts can't be in groups")
 
 
 def get_me(user: CurrentUser) -> MeResponse:

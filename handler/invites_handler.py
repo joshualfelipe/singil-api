@@ -5,6 +5,7 @@ from uuid import UUID
 from dto.auth_dto import CurrentUser
 from dto.invites_dto import InviteLink, InvitePreview, JoinResult
 from error_handlers import ApiError
+from handler import auth_handler
 from repository import invites_repository
 
 
@@ -44,6 +45,7 @@ def preview(token: str, user: CurrentUser) -> InvitePreview:
 
 
 def join(token: str, user: CurrentUser) -> JoinResult:
+    auth_handler.reject_admin(user)
     group_id = invites_repository.join(token, user.user_id)
     if group_id is None:
         raise _not_found()

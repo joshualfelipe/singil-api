@@ -111,7 +111,9 @@ def test_update_group_returns_the_group_and_the_fresh_overview(client, repo):
     assert response.status_code == 200
     assert body["item"]["name"] == "Barkada"
     assert body["overview"]["group"]["name"] == "Trip"
-    repo.update_group.assert_called_once_with(group_id, "Barkada", None, USER.user_id)
+    repo.update_group.assert_called_once_with(
+        group_id, "Barkada", None, USER.user_id, False
+    )
 
 
 def test_update_group_is_forbidden_for_non_members(client, repo):
@@ -175,7 +177,9 @@ def deletion_facts(**overrides) -> dict:
 
 def run_deletion_with(repo, facts):
     """The mocked repository still runs the handler's check, like the real one."""
-    repo.delete_group.side_effect = lambda group_id, actor_id, check: check(facts)
+    repo.delete_group.side_effect = lambda group_id, actor_id, check, is_admin: check(
+        facts
+    )
 
 
 def test_delete_group_by_the_creator(client, repo):
@@ -234,7 +238,7 @@ def transfer_facts(**overrides) -> dict:
 def run_transfer_with(repo, facts):
     """The mocked repository still runs the handler's check, like the real one."""
 
-    def transfer(group_id, actor_id, new_owner_id, check):
+    def transfer(group_id, actor_id, new_owner_id, check, is_admin):
         check(facts)
         return group_row()
 

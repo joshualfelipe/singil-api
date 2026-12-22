@@ -67,3 +67,44 @@ def test_view_as_a_non_member_is_404(repo):
     )
 
     assert response.status_code == 404
+
+
+def test_an_admin_passes_the_member_check_without_being_a_member(mocker):
+    mocker.patch(
+        "handler.groups_handler.groups_repository"
+    ).get_member_ids.return_value = set()
+    from handler import groups_handler
+
+    assert groups_handler.get_member_ids(GROUP_ID, ADMIN) == set()
+
+
+def test_a_normal_non_member_still_fails_the_member_check(mocker):
+    mocker.patch(
+        "handler.groups_handler.groups_repository"
+    ).get_member_ids.return_value = set()
+    from error_handlers import ApiError
+    from handler import groups_handler
+
+    with pytest.raises(ApiError) as caught:
+        groups_handler.get_member_ids(GROUP_ID, MEMBER)
+
+    assert caught.value.code == "NOT_A_MEMBER"
+
+
+def test_an_admin_cannot_join_through_an_invite_link(mocker):
+    repo = mocker.patch("handler.invites_handler.invites_repository")
+
+    response = client_for(ADMIN).post("/api/v1/invites/sometoken/join")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "ADMIN_CANNOT_JOIN"
+    repo.join.assert_not_called()
+
+
+def test_an_admin_cannot_create_a_group(mocker):
+    repo = mocker.patch("handler.groups_handler.groups_repository")
+
+    response = client_for(ADMIN).post("/api/v1/groups", json={"name": "Trip"})
+
+    assert response.status_code == 403
+    repo.create_group.assert_not_called()

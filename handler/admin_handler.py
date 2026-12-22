@@ -35,7 +35,7 @@ def get_activity(group_id: UUID, cursor: str | None) -> ActivityPage:
         group_id, keyset.id if keyset else None, size + 1
     )
     rows = result["items"]
-    shown = rows[:size]
+    shown = activity_handler.mark_admin_actions(rows[:size])
     next_cursor = {"id": shown[-1]["id"]} if len(rows) > size else None
     return ActivityPage(
         items=shown,

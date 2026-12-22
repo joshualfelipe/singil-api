@@ -10,7 +10,7 @@ from dto.settlements_dto import (
     SettlementResponse,
 )
 from error_handlers import ApiError
-from handler import groups_handler
+from handler import auth_handler, groups_handler
 from repository import settlements_repository
 from service import clock
 
@@ -24,7 +24,9 @@ def _check_parties(
         raise ApiError(
             400, "MEMBER_NOT_IN_GROUP", "Both people must be members of the group"
         )
-    if user.user_id not in (request.from_user, request.to_user):
+    if user.user_id not in (request.from_user, request.to_user) and not (
+        auth_handler.is_admin(user)
+    ):
         raise ApiError(
             403, "NOT_INVOLVED", "You can only record payments you made or received"
         )
@@ -39,7 +41,7 @@ def create_settlement(
     group_id: UUID, request: SettlementRequest, user: CurrentUser
 ) -> MutationResponse[SettlementResponse]:
     """Record a payment between two members, one of them the caller."""
-    member_ids = groups_handler.get_member_ids(group_id, user.user_id)
+    member_ids = groups_handler.get_member_ids(group_id, user)
     _check_parties(request, member_ids, user)
     settlement = settlements_repository.insert_settlement(
         group_id,
@@ -58,7 +60,7 @@ def settle_all(
     group_id: UUID, request: SettleAllRequest, user: CurrentUser
 ) -> MutationResponse[SettlementResponse]:
     """Settle the full balance with one person; the server works out the amount and direction."""
-    member_ids = groups_handler.get_member_ids(group_id, user.user_id)
+    member_ids = groups_handler.get_member_ids(group_id, user)
     if request.with_user == user.user_id:
         raise ApiError(400, "SAME_PERSON", "Pick two different people.")
     if request.with_user not in member_ids:
@@ -99,7 +101,8 @@ def undo_settlement(
     settlement = settlements_repository.get_settlement(settlement_id)
     if settlement is None or settlement["deleted_at"] is not None:
         raise ApiError(404, "NOT_FOUND", "This item no longer exists")
-    if user.user_id not in (settlement["from_user"], settlement["to_user"]):
+    involved = user.user_id in (settlement["from_user"], settlement["to_user"])
+    if not involved and not auth_handler.is_admin(user):
         raise ApiError(403, "NOT_INVOLVED", "You're not part of this payment")
     undone = settlements_repository.soft_delete(settlement_id, user.user_id, settlement)
     if undone is None:  # someone undid it a moment ago
