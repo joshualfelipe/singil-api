@@ -38,6 +38,7 @@ class MeResponse(ProfileResponse):
     """GET /me: the profile plus my groups."""
 
     groups: list[GroupSummary]
+    is_admin: bool = False
 
 
 class UpdateProfileRequest(BaseModel):

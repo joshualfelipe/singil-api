@@ -21,6 +21,10 @@ def get_current_user(
     return auth_handler.decode_token(credentials.credentials)
 
 
+def get_admin_user(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    return auth_handler.require_admin(user)
+
+
 @router.get("/me", response_model=MeResponse)
 def me(user: CurrentUser = Depends(get_current_user)):
     return auth_handler.get_me(user)

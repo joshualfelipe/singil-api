@@ -36,6 +36,7 @@ ENV=development
 CORS_ORIGINS=http://localhost:5173
 SUPABASE_URL=https://<your-ref>.supabase.co
 DATABASE_URL=<Supabase session pooler connection string>
+ADMIN_EMAILS=<comma-separated emails that get admin access, optional>
 ```
 
 Run the files in `supabase/migrations/` one at a time, in filename order, in the Supabase SQL Editor.

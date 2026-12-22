@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     APP_TIMEZONE: str = "Asia/Manila"
     SUPABASE_URL: str = ""
     DATABASE_URL: str = ""
+    ADMIN_EMAILS: str = ""
 
     # Real values live in .env.<ENV>; other variables in the file are ignored
     model_config = SettingsConfigDict(env_file=f".env.{ENV}", extra="ignore")
@@ -24,6 +25,14 @@ class Settings(BaseSettings):
     @property
     def timezone(self) -> ZoneInfo:
         return ZoneInfo(self.APP_TIMEZONE)
+
+    @property
+    def admin_email_list(self) -> set[str]:
+        return {
+            email.strip().lower()
+            for email in self.ADMIN_EMAILS.split(",")
+            if email.strip()
+        }
 
     @property
     def cors_origin_list(self) -> list[str]:
