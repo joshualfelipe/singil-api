@@ -76,10 +76,11 @@ select not exists (
 
 LAST_ACTIVITY_SQL = "(select max(created_at) from activity_log where group_id = g.id)"
 
-# Hidden by choice, or settled for 24 hours (unless I showed it after its last activity)
+# Hidden by choice until the group has new activity, or settled for 24 hours (unless I
+# showed it after its last activity). New activity brings a hidden group back.
 HIDDEN_SQL = f"""
 case
-  when v.hidden then true
+  when v.hidden and coalesce({LAST_ACTIVITY_SQL} <= v.changed_at, true) then true
   else coalesce(({SETTLED_SQL}) and {LAST_ACTIVITY_SQL} < now() - interval '24 hours'
                 and (v.changed_at is null or {LAST_ACTIVITY_SQL} > v.changed_at), false)
 end

@@ -1,6 +1,6 @@
 -- Hiding a group is personal: it only changes the caller's own Groups list.
 -- A row exists only once a person chose to hide or unhide a group.
---   hidden = true   hidden by choice, stays hidden until unhidden
+--   hidden = true   hidden by choice, until the group has new activity
 --   hidden = false  shown by choice; the 24h auto-hide of a fully settled group
 --                   only applies again after new activity (later than changed_at)
 -- No version trigger: hiding must not make other members refetch the group.
