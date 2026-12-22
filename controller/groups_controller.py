@@ -14,6 +14,8 @@ from dto.groups_dto import (
     GroupDetails,
     GroupOverviewResponse,
     GroupResponse,
+    GroupVisibilityRequest,
+    GroupVisibilityResponse,
     UpdateGroupRequest,
     TransferOwnershipRequest,
 )
@@ -80,3 +82,13 @@ def transfer_ownership(
 @router.delete("/groups/{group_id}", response_model=DeleteGroupResponse)
 def delete_group(group_id: UUID, user: CurrentUser = Depends(get_current_user)):
     return groups_handler.delete_group(group_id, user)
+
+
+@router.put("/groups/{group_id}/hidden", response_model=GroupVisibilityResponse)
+def set_group_hidden(
+    group_id: UUID,
+    request: GroupVisibilityRequest,
+    user: CurrentUser = Depends(get_current_user),
+):
+    """Hide or unhide the group in my own list; other members are not affected."""
+    return groups_handler.set_hidden(group_id, request, user)

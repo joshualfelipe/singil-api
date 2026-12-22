@@ -48,6 +48,43 @@ select coalesce(sum(amount), 0) from (
 ) parts
 """
 
+# Whether everyone in the group is at zero (and something was ever recorded) and when
+# the group last changed; a fully settled group hides itself 24 hours after that.
+SETTLED_SQL = """
+select not exists (
+  select 1 from group_members gm
+  where gm.group_id = g.id and (
+    select coalesce(sum(amount), 0) from (
+      select e.amount_centavos as amount from expenses e
+       where e.group_id = g.id and e.deleted_at is null and e.paid_by = gm.user_id
+      union all
+      select -s.share_centavos from expenses e
+        join expense_splits s on s.expense_id = e.id
+       where e.group_id = g.id and e.deleted_at is null and s.user_id = gm.user_id
+      union all
+      select amount_centavos from settlements
+       where group_id = g.id and deleted_at is null and from_user = gm.user_id
+      union all
+      select -amount_centavos from settlements
+       where group_id = g.id and deleted_at is null and to_user = gm.user_id
+    ) parts) <> 0
+) and (
+  exists (select 1 from expenses where group_id = g.id and deleted_at is null)
+  or exists (select 1 from settlements where group_id = g.id and deleted_at is null)
+)
+"""
+
+LAST_ACTIVITY_SQL = "(select max(created_at) from activity_log where group_id = g.id)"
+
+# Hidden by choice, or settled for 24 hours (unless I showed it after its last activity)
+HIDDEN_SQL = f"""
+case
+  when v.hidden then true
+  else coalesce(({SETTLED_SQL}) and {LAST_ACTIVITY_SQL} < now() - interval '24 hours'
+                and (v.changed_at is null or {LAST_ACTIVITY_SQL} > v.changed_at), false)
+end
+"""
+
 # The same, plus the groups I belong to (newest first) as a json list
 GET_ME_SQL = f"""
 with {GET_OR_CREATE_CTES}
@@ -58,9 +95,11 @@ select profile.*, (
     'created_by', g.created_by,
     'currency', g.currency,
     'member_count', (select count(*) from group_members where group_id = g.id),
-    'my_net_centavos', ({MY_NET_SQL})
+    'my_net_centavos', ({MY_NET_SQL}),
+    'hidden', ({HIDDEN_SQL})
   ) order by g.created_at desc, g.id), '[]'::jsonb)
   from groups g join group_members m on m.group_id = g.id
+  left join group_visibility v on v.group_id = g.id and v.user_id = m.user_id
   where m.user_id = %(id)s and g.deleted_at is null
 ) as groups
 from profile
@@ -115,3 +154,22 @@ def update_name(user_id: UUID, name: str) -> dict | None:
             """,
             {"name": name, "user_id": user_id},
         ).fetchone()
+
+
+def set_hidden(group_id: UUID, user_id: UUID, hidden: bool) -> bool:
+    """Hide or unhide a group for this member; False if they are not in the group."""
+    with db_service.get_connection() as conn:
+        row = conn.execute(
+            """
+            insert into group_visibility (group_id, user_id, hidden)
+            select m.group_id, m.user_id, %(hidden)s
+            from group_members m join groups g on g.id = m.group_id
+            where m.group_id = %(group_id)s and m.user_id = %(user_id)s
+              and g.deleted_at is null
+            on conflict (group_id, user_id)
+            do update set hidden = excluded.hidden, changed_at = now()
+            returning hidden
+            """,
+            {"group_id": group_id, "user_id": user_id, "hidden": hidden},
+        ).fetchone()
+    return row is not None

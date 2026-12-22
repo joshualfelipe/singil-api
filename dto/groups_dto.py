@@ -53,6 +53,15 @@ class GroupSummary(BaseModel):
     currency: Currency = "PHP"
     member_count: int
     my_net_centavos: int = 0
+    hidden: bool = False
+
+
+class GroupVisibilityRequest(BaseModel):
+    hidden: bool
+
+
+class GroupVisibilityResponse(BaseModel):
+    hidden: bool
 
 
 class GroupDetails(BaseModel):
@@ -77,6 +86,7 @@ class GroupOverviewResponse(BaseModel):
     members: list[MemberResponse]
     former_members: list[MemberResponse] = []
     my_net_centavos: int
+    total_spent_centavos: int = 0
     my_balances: list[PairwiseBalance]
     suggested_payments: list[SuggestedPayment]
     history: list[HistoryItem]
