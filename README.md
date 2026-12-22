@@ -1,6 +1,6 @@
 # Singil API
 
-A backend service for Singil, a Splitwise-style expense splitting app, built with FastAPI.
+A backend service for Singil, an expense splitting app, built with FastAPI.
 It covers groups, expenses, settlements, members, invite links and an activity log.
 
 ## Project Structure
